@@ -108,11 +108,20 @@ def _probe_with_ffprobe(input_path: Path) -> dict[str, Any] | None:
         "-show_streams",
         str(resolved),
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60, check=False)
-    if proc.returncode != 0 or not proc.stdout.strip():
+    proc = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+        check=False,
+    )
+    stdout = proc.stdout or ""
+    if proc.returncode != 0 or not stdout.strip():
         return None
     try:
-        return json.loads(proc.stdout)
+        return json.loads(stdout)
     except json.JSONDecodeError:
         return None
 
@@ -147,7 +156,15 @@ def _sample_video_frames(
                 "2",
                 str(out_png),
             ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60, check=False)
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=60,
+                check=False,
+            )
             if proc.returncode == 0 and out_png.exists():
                 sampled.append(str(out_png))
         return sampled

@@ -33,8 +33,17 @@ def _run_musescore_export(mscore_bin: str, input_xml: Path, output_file: Path) -
         # MuseScore CLI runs headlessly with its native platform plugin.
         cmd = [mscore_bin, "-o", str(output_file), str(input_xml)]
 
-    proc = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=180, check=False)
-    return proc.returncode == 0, (proc.stderr or proc.stdout).strip()
+    proc = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        timeout=180,
+        check=False,
+    )
+    return proc.returncode == 0, (proc.stderr or proc.stdout or "").strip()
 
 
 def render_with_musescore(
