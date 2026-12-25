@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -38,6 +39,7 @@ class TestSkillPackageAndInstaller(unittest.TestCase):
         ):
             self.assertIn(cmd, content)
 
+    @unittest.skipIf(sys.platform == "win32", "POSIX bash installer test is skipped on native Windows")
     def test_install_skill_script_copies_and_links_cleanly(self) -> None:
         script = REPO_ROOT / "scripts" / "install-skill.sh"
         self.assertTrue(script.exists())
