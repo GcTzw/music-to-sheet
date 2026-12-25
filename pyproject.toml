@@ -17,6 +17,8 @@ dependencies = [
 gpu = [
     # >=2.6.0 fixes CVE-2025-32434 (torch.load weights_only RCE); >=2.10.0 recommended
     "torch>=2.6.0",
+    # transkun imports pkg_resources which was removed in setuptools>=81
+    "setuptools>=70,<81",
     "transkun>=2.0",
     "beat-this",
 ]

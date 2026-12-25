@@ -11,6 +11,16 @@ from pathlib import Path
 from .base import BaseTranscriber, TranscribeResult
 
 
+_TRANSKUN_COMPAT_SHIM = (
+    "import sys, torch; "
+    "setattr(torch.jit, 'script', getattr(torch.jit, 'script', "
+    "lambda fn=None, *a, **kw: fn if fn is not None else (lambda f: f))); "
+    "import transkun.transcribe as _t; "
+    "sys.argv = ['transkun', *sys.argv[1:]]; "
+    "_t.main()"
+)
+
+
 class TranskunTranscriber(BaseTranscriber):
     """High-accuracy open-source solo piano transcriber (GPU preferred, CPU supported)."""
 
@@ -18,8 +28,8 @@ class TranskunTranscriber(BaseTranscriber):
 
     def is_available(self) -> bool:
         return (
-            shutil.which("transkun") is not None
-            or importlib.util.find_spec("transkun") is not None
+            importlib.util.find_spec("transkun") is not None
+            or shutil.which("transkun") is not None
         )
 
     def transcribe(self, wav_path: Path, output_midi: Path, device: str = "auto") -> TranscribeResult:
@@ -28,19 +38,21 @@ class TranskunTranscriber(BaseTranscriber):
         output_midi.parent.mkdir(parents=True, exist_ok=True)
         resolved_device = "cuda" if device == "cuda" else "cpu"
 
-        exe = shutil.which("transkun")
-        if exe:
-            cmd = [exe, str(wav_path), str(output_midi), "--device", resolved_device]
-        else:
+        if importlib.util.find_spec("transkun") is not None:
             cmd = [
                 sys.executable,
-                "-m",
-                "transkun.transcribe",
+                "-c",
+                _TRANSKUN_COMPAT_SHIM,
                 str(wav_path),
                 str(output_midi),
                 "--device",
                 resolved_device,
             ]
+        else:
+            exe = shutil.which("transkun")
+            if not exe:
+                raise RuntimeError("Transkun is not installed in this environment.")
+            cmd = [exe, str(wav_path), str(output_midi), "--device", resolved_device]
 
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1800, check=False)
         if proc.returncode != 0 or not output_midi.exists():
