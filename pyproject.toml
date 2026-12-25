@@ -24,7 +24,13 @@ gpu = [
     "beat-this",
 ]
 cpu-fast = [
-    "basic-pitch>=0.3",
+    # ONNX-based Basic Pitch runtime (Python 3.12+ safe, avoids legacy TensorFlow resolution-too-deep).
+    # Follow with: pip install --no-deps "basic-pitch==0.4.0"
+    "onnxruntime>=1.19.0",
+    "pretty_midi>=0.2.10",
+    "scipy>=1.11",
+    "resampy>=0.4.3",
+    "scikit-learn>=1.5",
 ]
 video = [
     # >=13.0.0 fixes CVE-2026-112900 & CVE-2026-96639

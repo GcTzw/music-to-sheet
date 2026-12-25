@@ -58,7 +58,13 @@
 
 ## 手動安裝指南（建議使用 Python 3.12）
 
-> **注意**：`Transkun` 與 `Beat This!` 在純 CPU 環境也能直接執行且準確率遠高於 `Basic Pitch`。在 Python 3.12 環境建議**直接安裝 `.[gpu,video,dev]` 並跳過 `cpu-fast`（`basic-pitch`）**，避免其舊版 `tensorflow`/`numpy` 相依造成 `pip resolution-too-deep` 錯誤。
+> **純 CPU 快速模式（ONNX 版 Basic Pitch，免裝 PyTorch / TensorFlow）**：  
+> 預設安裝 `.[gpu,video,dev]` 會安裝高精度 `Transkun`（GPU / CPU 皆可跑）。若無獨立顯卡且希望輕量快速安裝，可改用一鍵腳本的 `--cpu-only`（macOS/Linux）或 `-CpuOnly`（Windows），或手動執行：
+> ```bash
+> pip install -e ".[cpu-fast,video,dev]"
+> pip install --no-deps "basic-pitch==0.4.0"
+> ```
+> 安裝後即可在 GUI 進階設定選擇「**快速純 CPU：Basic Pitch (ONNX)**」，或於 CLI 加上 `--profile cpu-fast`（避開舊版 TensorFlow 在 Python 3.12 的 `pip resolution-too-deep` 衝突）。
 
 ### macOS（Apple Silicon / Intel）
 

@@ -64,6 +64,10 @@ def detect_hardware() -> dict[str, Any]:
     musescore_bin = find_musescore_binary()
     has_transkun = importlib.util.find_spec("transkun") is not None or shutil.which("transkun") is not None
     has_yt_dlp = importlib.util.find_spec("yt_dlp") is not None or shutil.which("yt-dlp") is not None
+    has_ort = importlib.util.find_spec("onnxruntime") is not None
+    has_bp_pkg = importlib.util.find_spec("basic_pitch") is not None
+    has_bp_onnx = has_bp_pkg and has_ort
+    has_basic_pitch = has_bp_onnx or (has_bp_pkg and importlib.util.find_spec("tensorflow") is not None)
 
     return {
         "device": "cuda" if has_cuda else ("mps" if has_mps else "cpu"),
@@ -77,10 +81,14 @@ def detect_hardware() -> dict[str, Any]:
         "has_ffmpeg": bool(ffmpeg_bin),
         "has_musescore": bool(musescore_bin),
         "has_transkun": has_transkun,
+        "has_basic_pitch": has_basic_pitch,
+        "has_basic_pitch_onnx": has_bp_onnx,
         "has_yt_dlp": has_yt_dlp,
         "backends": {
             "transkun": has_transkun,
-            "basic_pitch": importlib.util.find_spec("basic_pitch") is not None,
+            "basic_pitch": has_basic_pitch,
+            "basic_pitch_onnx": has_bp_onnx,
+            "onnxruntime": has_ort,
             "beat_this": importlib.util.find_spec("beat_this") is not None,
         },
     }
