@@ -136,8 +136,8 @@ class TestWebGUI(unittest.TestCase):
         cl_text = checklist.read_text(encoding="utf-8")
         for kw in ("安裝程式", "GUI", "單元", "README.md"):
             self.assertIn(kw, cl_text)
-        self.assertIn("sheet-convert.exe", bat.read_text(encoding="utf-8"))
-        self.assertIn("sheet-convert", cmd.read_text(encoding="utf-8"))
+        self.assertIn("sheet_song_convert.cli ui", bat.read_text(encoding="utf-8"))
+        self.assertIn("sheet_song_convert.cli ui", cmd.read_text(encoding="utf-8"))
 
     def _wait_done(self, job_id: str, timeout_sec: float = 15.0) -> dict:
         deadline = time.time() + timeout_sec
