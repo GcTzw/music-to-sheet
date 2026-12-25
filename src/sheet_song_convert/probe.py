@@ -229,6 +229,32 @@ def probe_media(input_path: Path, work_dir: Path | None = None, sample_frames: i
             sample_rate = wf.getframerate()
             channels = wf.getnchannels()
             duration_sec = round(wf.getnframes() / float(sample_rate), 3)
+    elif importlib.util.find_spec("av") is not None:
+        import av
+
+        container = av.open(str(input_path))
+        try:
+            if container.duration:
+                duration_sec = round(float(container.duration) / float(av.time_base), 3)
+            if container.streams.audio:
+                a_stream = container.streams.audio[0]
+                has_audio = True
+                sample_rate = int(a_stream.rate) if a_stream.rate else None
+                channels = int(a_stream.channels) if getattr(a_stream, "channels", None) else None
+            for v_stream in container.streams.video:
+                # Ignore embedded album cover art in MP3/M4A
+                attached_flag = getattr(getattr(av, "stream", None), "Disposition", None)
+                if attached_flag is not None and (v_stream.disposition & attached_flag.attached_pic):
+                    continue
+                if ext in AUDIO_EXTENSIONS and v_stream.frames in (0, 1):
+                    continue
+                has_video = True
+                video_width = v_stream.width
+                video_height = v_stream.height
+                fps = round(float(v_stream.average_rate), 3) if v_stream.average_rate else None
+                break
+        finally:
+            container.close()
     else:
         has_video = ext in VIDEO_EXTENSIONS
         has_audio = ext in AUDIO_EXTENSIONS or has_video

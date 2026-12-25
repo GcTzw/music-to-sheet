@@ -11,6 +11,7 @@ import click
 from . import __version__
 from .pipeline import run_extract, run_full_pipeline, run_render, run_score, run_synthesia
 from .probe import probe_media
+from .review import export_review_bundle
 
 
 @click.group()
@@ -259,6 +260,22 @@ def run(
         require_musescore=require_musescore,
     )
     click.echo(json.dumps(asdict(report), ensure_ascii=False, indent=2))
+
+
+@main.command("export-review")
+@click.option("--work-dir", type=click.Path(exists=True, path_type=Path), default=Path("work"), show_default=True)
+@click.option("--output-dir", type=click.Path(path_type=Path), default=None, help="Target review bundle directory.")
+@click.option("--max-pages", type=int, default=2, show_default=True, help="Max rendered score PNG pages to include.")
+@click.option("--no-zip", is_flag=True, default=False, help="Skip creating review_bundle.zip.")
+def export_review(work_dir: Path, output_dir: Path | None, max_pages: int, no_zip: bool) -> None:
+    """Export a compact review bundle + prompt for web AI subscriptions (Gemini / ChatGPT / Claude)."""
+    res = export_review_bundle(
+        work_dir=work_dir,
+        output_dir=output_dir,
+        max_pages=max_pages,
+        create_zip=not no_zip,
+    )
+    click.echo(json.dumps(asdict(res), ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
