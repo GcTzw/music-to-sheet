@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 import xml.etree.ElementTree as ET
@@ -19,11 +20,17 @@ def _run_musescore_export(mscore_bin: str, input_xml: Path, output_file: Path) -
     input_xml = input_xml.resolve()
     output_file = output_file.resolve()
     env = os.environ.copy()
-    xvfb = shutil.which("xvfb-run")
-    if xvfb and not env.get("DISPLAY"):
-        cmd = [xvfb, "-a", mscore_bin, "-o", str(output_file), str(input_xml)]
+
+    if sys.platform.startswith("linux") and not env.get("DISPLAY"):
+        xvfb = shutil.which("xvfb-run")
+        if xvfb:
+            cmd = [xvfb, "-a", mscore_bin, "-o", str(output_file), str(input_xml)]
+        else:
+            env.setdefault("QT_QPA_PLATFORM", "offscreen")
+            cmd = [mscore_bin, "-o", str(output_file), str(input_xml)]
     else:
-        env.setdefault("QT_QPA_PLATFORM", "offscreen")
+        # macOS (cocoa) and Windows (windows) do not bundle Qt's offscreen plugin;
+        # MuseScore CLI runs headlessly with its native platform plugin.
         cmd = [mscore_bin, "-o", str(output_file), str(input_xml)]
 
     proc = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=180, check=False)
