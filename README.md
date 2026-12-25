@@ -46,9 +46,10 @@
 - **或用指令啟動**：`sheet-convert ui`（預設開啟 `http://127.0.0.1:8765`）
 
 **GUI 支援功能**：
-- 拖曳上傳音訊（MP3 / WAV / FLAC / M4A）、Synthesia 影片（MP4 / MOV）或 MIDI。
-- 即時顯示環境健檢（GPU/CPU、FFmpeg、MuseScore、Transkun）與轉譜進度條。
-- 直接翻頁預覽每頁樂譜 PNG（支援點擊放大）並一鍵下載 **PDF / MusicXML / MIDI**。
+- 拖曳上傳音訊（MP3 / WAV / FLAC / M4A）、Synthesia 影片（MP4 / MOV）、MIDI，或直接**貼上 YouTube 網址**（支援演奏片與 Synthesia 瀑布流影片，可選 `MM:SS` 片段裁切與瀏覽器 Cookies）。
+- 即時顯示環境健檢（GPU/CPU、FFmpeg、MuseScore、Transkun、yt-dlp）與轉譜進度條。
+- 內建 **`comparison.wav` 聽覺檢核播放器**（左聲道偏原曲、右聲道偏轉譜合成音），戴耳機即可快速確認有無漏音或拍子偏移。
+- 直接翻頁預覽每頁樂譜 PNG（支援點擊放大）並一鍵下載 **PDF / MusicXML / WAV / MIDI**。
 - **免重跑 AI 秒速微調排版**：調整最小拍值（8 分／16 分）、強制調性、開關曲中轉調、單手最多音數／跨度，1–2 秒立即重新出譜。
 
 > **維護與發佈規範**：每次版本更新前，請依 [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md) 逐項確認安裝程式、GUI 設定、單元測試與 `README.md` 同步更新。
@@ -168,6 +169,10 @@ sheet-convert run path/to/piano.mp3 -o ./output --quantize 8 --require-musescore
 
 # Synthesia 瀑布流影片（自動偵測 88 鍵與雙色左右手，並可過濾音訊泛音雜訊）
 sheet-convert run path/to/synthesia.mp4 -o ./output --video-mode synthesia --filter-video-noise --quantize 8 --require-musescore
+
+# 直接貼上 YouTube 網址並裁切片段（同時產出 comparison.wav 聽覺比對檔）
+sheet-convert run "https://youtu.be/VIDEO_ID" -o ./output --start 0:15 --end 2:30 --quantize 8 --require-musescore
+# 若遇 YouTube 要求登入驗證，可加：--cookies-from-browser chrome
 ```
 
 ### 原子化子命令（供快速重調參數或 AI Skill 呼叫）

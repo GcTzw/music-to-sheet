@@ -20,6 +20,7 @@ from .. import __version__
 from ..models import load_json, save_json
 from ..pipeline import run_extract, run_render, run_score
 from ..probe import detect_hardware, probe_media
+from ..youtube import download_youtube_media, is_youtube_url, parse_timecode_to_seconds
 
 _JOB_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._\-\u4e00-\u9fff ]+")
@@ -149,6 +150,7 @@ class JobManager:
         for fname, label in [
             ("score.pdf", "PDF 樂譜"),
             ("score.musicxml", "MusicXML 樂譜"),
+            ("comparison.wav", "聽覺檢核混音檔 WAV"),
             ("performance.mid", "原始 MIDI"),
             ("analysis.json", "分析報告 JSON"),
             ("qa_report.json", "品質檢查 JSON"),
@@ -163,7 +165,11 @@ class JobManager:
                     }
                 )
 
+        comp_wav = job_dir / "comparison.wav"
         base["has_midi"] = (job_dir / "performance.mid").exists()
+        base["comparison_wav_url"] = (
+            f"/api/jobs/{job_id}/files/comparison.wav" if comp_wav.exists() else None
+        )
         base["analysis"] = analysis
         base["qa_report"] = qa_report
         base["score_stats"] = score_stats
@@ -178,7 +184,45 @@ class JobManager:
             self._jobs[job_id].update(fields)
             self._save_job(self._jobs[job_id])
 
+    def start_youtube_run(self, url: str, params: dict[str, Any]) -> dict[str, Any]:
+        if not is_youtube_url(url):
+            raise ValueError("請輸入有效的 YouTube 網址（youtube.com 或 youtu.be）。")
+
+        # Validate timecodes early so invalid user input returns HTTP 400 immediately
+        parse_timecode_to_seconds(params.get("start_sec"))
+        parse_timecode_to_seconds(params.get("end_sec"))
+
+        job_id = f"{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
+        job_dir = self.work_root / job_id
+        job_dir.mkdir(parents=True, exist_ok=True)
+        title = _opt_str(params.get("title")) or "YouTube 鋼琴轉譜"
+
+        job = {
+            "job_id": job_id,
+            "filename": url.strip(),
+            "title": title,
+            "input_path": "",
+            "source_url": url.strip(),
+            "status": "running",
+            "stage": "downloading",
+            "progress": 5,
+            "message": "正在從 YouTube 下載音訊／影片...",
+            "error": None,
+            "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "params": params,
+        }
+        with self._lock:
+            self._jobs[job_id] = job
+            self._save_job(job)
+
+        t = threading.Thread(target=self._run_youtube_worker, args=(job_id, url.strip(), params), daemon=True)
+        t.start()
+        return self.get_job_snapshot(job_id)  # type: ignore[return-value]
+
     def start_full_run(self, job_id: str, params: dict[str, Any]) -> dict[str, Any]:
+        parse_timecode_to_seconds(params.get("start_sec"))
+        parse_timecode_to_seconds(params.get("end_sec"))
+
         with self._lock:
             job = self._jobs.get(job_id)
             if job is None:
@@ -221,6 +265,33 @@ class JobManager:
         t.start()
         return self.get_job_snapshot(job_id)  # type: ignore[return-value]
 
+    def _run_youtube_worker(self, job_id: str, url: str, params: dict[str, Any]) -> None:
+        job_dir = self.work_root / job_id
+        try:
+            downloaded = download_youtube_media(
+                url=url,
+                work_dir=job_dir,
+                video_mode=str(params.get("video_mode") or "auto"),
+                cookies_from_browser=_opt_str(params.get("cookies_from_browser")),
+            )
+            self._update(
+                job_id,
+                input_path=str(downloaded),
+                stage="probing",
+                progress=15,
+                message="YouTube 下載完成，正在分析媒體格式...",
+            )
+            self._run_full_worker(job_id, params)
+        except Exception as exc:
+            self._update(
+                job_id,
+                status="error",
+                stage="error",
+                progress=100,
+                message="YouTube 下載失敗",
+                error=str(exc),
+            )
+
     def _run_full_worker(self, job_id: str, params: dict[str, Any]) -> None:
         job_dir = self.work_root / job_id
         with self._lock:
@@ -238,8 +309,8 @@ class JobManager:
                 device=str(params.get("device") or "auto"),
                 video_mode=str(params.get("video_mode") or "auto"),
                 filter_video_noise=bool(params.get("filter_video_noise", False)),
-                start_sec=_opt_float(params.get("start_sec")),
-                end_sec=_opt_float(params.get("end_sec")),
+                start_sec=parse_timecode_to_seconds(params.get("start_sec")),
+                end_sec=parse_timecode_to_seconds(params.get("end_sec")),
             )
 
             self._run_score_and_render(job_id, job_dir, params, default_title)
@@ -442,6 +513,13 @@ def _make_handler(manager: JobManager) -> type[BaseHTTPRequestHandler]:
                     content_length = int(self.headers.get("Content-Length") or "0")
                     snap = manager.create_uploaded_job(filename, self.rfile, content_length)
                     self._send_json(snap, status=HTTPStatus.CREATED)
+                    return
+
+                if path == "/api/jobs/youtube":
+                    body = self._read_json_body()
+                    url = str(body.get("url") or "").strip()
+                    snap = manager.start_youtube_run(url=url, params=body)
+                    self._send_json(snap, status=HTTPStatus.ACCEPTED)
                     return
 
                 parts = [p for p in path.split("/") if p]

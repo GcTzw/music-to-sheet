@@ -383,6 +383,52 @@
       border-radius: 8px;
       background: #fff;
     }
+    .source-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-bottom: 12px;
+      background: #f1f5f9;
+      padding: 4px;
+      border-radius: 9px;
+    }
+    .source-tab {
+      border: none;
+      background: transparent;
+      padding: 7px 10px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .source-tab.active {
+      background: #fff;
+      color: var(--ink);
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+    }
+    .audio-check-box {
+      background: #fafaf8;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      display: none;
+    }
+    .audio-check-box .head {
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+    .audio-check-box .hint {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .audio-check-box audio {
+      width: 100%;
+      height: 36px;
+    }
   </style>
 </head>
 <body>
@@ -391,7 +437,7 @@
       <div class="brand-icon">𝄞</div>
       <div>
         <h1>music-to-sheet 鋼琴轉譜工作台</h1>
-        <small>純鋼琴音訊 ／ Synthesia 瀑布流影片 → 乾淨雙手大譜表（離線免費）</small>
+        <small>純鋼琴音訊 ／ YouTube 網址 ／ Synthesia 瀑布流影片 → 乾淨雙手大譜表</small>
       </div>
     </div>
     <div class="env-chips" id="envChips">
@@ -403,16 +449,40 @@
     <!-- Left Column: Upload + Settings + History -->
     <section>
       <div class="card">
-        <h2>1. 選擇音訊或影片檔案</h2>
-        <div class="dropzone" id="dropzone">
-          <strong>點擊選擇檔案，或直接拖曳到這裡</strong>
-          <span>支援 MP3、WAV、FLAC、M4A、MP4、MOV、MKV、MIDI</span>
-          <input type="file" id="fileInput" hidden accept=".mp3,.wav,.flac,.m4a,.ogg,.aac,.mp4,.mov,.mkv,.webm,.mid,.midi" />
+        <h2>1. 選擇來源</h2>
+        <div class="source-tabs">
+          <button type="button" class="source-tab active" id="tabFile" onclick="switchSourceMode('file')">本機檔案</button>
+          <button type="button" class="source-tab" id="tabYoutube" onclick="switchSourceMode('youtube')">YouTube 網址</button>
         </div>
-        <div class="selected-file" id="selectedFile"></div>
+
+        <div id="fileSourceBox">
+          <div class="dropzone" id="dropzone">
+            <strong>點擊選擇檔案，或直接拖曳到這裡</strong>
+            <span>支援 MP3、WAV、FLAC、M4A、MP4、MOV、MKV、MIDI</span>
+            <input type="file" id="fileInput" hidden accept=".mp3,.wav,.flac,.m4a,.ogg,.aac,.mp4,.mov,.mkv,.webm,.mid,.midi" />
+          </div>
+          <div class="selected-file" id="selectedFile"></div>
+        </div>
+
+        <div id="youtubeSourceBox" style="display:none;">
+          <div class="field" style="margin-top:0;">
+            <label for="youtubeUrl">YouTube 影片網址（支援演奏片與 Synthesia 瀑布流）</label>
+            <input type="text" id="youtubeUrl" placeholder="https://youtu.be/... 或 https://www.youtube.com/watch?v=..." />
+          </div>
+          <div class="field">
+            <label for="cookiesBrowser">瀏覽器 Cookies（若遇 YouTube 登入驗證才需選擇）</label>
+            <select id="cookiesBrowser">
+              <option value="" selected>不使用 Cookies（預設）</option>
+              <option value="chrome">Chrome</option>
+              <option value="edge">Edge</option>
+              <option value="firefox">Firefox</option>
+              <option value="safari">Safari</option>
+            </select>
+          </div>
+        </div>
 
         <div class="field">
-          <label for="titleInput">樂譜標題（留空自動使用檔名）</label>
+          <label for="titleInput">樂譜標題（留空自動命名）</label>
           <input type="text" id="titleInput" placeholder="例如：Titanic - My Heart Will Go On" />
         </div>
 
@@ -472,12 +542,12 @@
           </div>
           <div class="row-2">
             <div class="field">
-              <label for="startSec">開始秒數（選填）</label>
-              <input type="number" id="startSec" min="0" step="1" placeholder="0" />
+              <label for="startSec">開始時間（秒或 MM:SS）</label>
+              <input type="text" id="startSec" placeholder="例如 0:15" />
             </div>
             <div class="field">
-              <label for="endSec">結束秒數（選填）</label>
-              <input type="number" id="endSec" min="0" step="1" placeholder="全部" />
+              <label for="endSec">結束時間（秒或 MM:SS）</label>
+              <input type="text" id="endSec" placeholder="例如 2:30" />
             </div>
           </div>
         </details>
@@ -503,8 +573,8 @@
       <div class="card" id="resultCard">
         <div class="empty-state" id="emptyState">
           <h3>歡迎使用 music-to-sheet</h3>
-          <p>在左側拖曳鋼琴音檔（MP3 / WAV）或 Synthesia 影片，點擊「開始轉譜」即可產生雙手鋼琴譜。</p>
-          <p style="font-size:13px;">轉譜完成後，你可以在這裡直接預覽每一頁樂譜、下載 PDF／MusicXML，並免重跑 AI 秒速微調排版。</p>
+          <p>在左側拖曳鋼琴音檔（MP3 / WAV）、Synthesia 影片，或貼上 YouTube 網址，點擊「開始轉譜」即可產生雙手鋼琴譜。</p>
+          <p style="font-size:13px;">轉譜完成後，你可以在這裡直接預覽每一頁樂譜、試聽原音＋轉譜比對檔、下載 PDF／MusicXML，並免重跑 AI 秒速微調排版。</p>
         </div>
 
         <div id="jobDetail" style="display:none;">
@@ -516,6 +586,12 @@
           <div id="detailAlerts"></div>
 
           <div class="metrics-grid" id="metricsGrid"></div>
+
+          <div class="audio-check-box" id="audioCheckBox">
+            <div class="head">聽覺檢核試聽（comparison.wav）</div>
+            <div class="hint">左聲道偏重原曲、右聲道偏重轉譜合成音，戴耳機播放可快速檢查有無漏音或拍子偏移。</div>
+            <audio id="comparisonAudio" controls preload="metadata"></audio>
+          </div>
 
           <div class="downloads" id="downloadLinks"></div>
 
@@ -576,6 +652,7 @@
   </div>
 
   <script>
+    let sourceMode = 'file';
     let selectedFileObj = null;
     let currentJobId = null;
     let pollTimer = null;
@@ -583,10 +660,30 @@
     const dropzone = document.getElementById('dropzone');
     const fileInput = document.getElementById('fileInput');
     const selectedFileEl = document.getElementById('selectedFile');
+    const youtubeUrlInput = document.getElementById('youtubeUrl');
     const startBtn = document.getElementById('startBtn');
     const progressWrap = document.getElementById('progressWrap');
     const progressFill = document.getElementById('progressFill');
     const progressText = document.getElementById('progressText');
+
+    function updateStartBtnState() {
+      if (sourceMode === 'file') {
+        startBtn.disabled = !selectedFileObj;
+      } else {
+        startBtn.disabled = !youtubeUrlInput.value.trim();
+      }
+    }
+
+    function switchSourceMode(mode) {
+      sourceMode = mode;
+      document.getElementById('tabFile').classList.toggle('active', mode === 'file');
+      document.getElementById('tabYoutube').classList.toggle('active', mode === 'youtube');
+      document.getElementById('fileSourceBox').style.display = mode === 'file' ? 'block' : 'none';
+      document.getElementById('youtubeSourceBox').style.display = mode === 'youtube' ? 'block' : 'none';
+      updateStartBtnState();
+    }
+
+    youtubeUrlInput.addEventListener('input', updateStartBtnState);
 
     function setFile(file) {
       if (!file) return;
@@ -597,7 +694,7 @@
       if (!titleInput.value.trim()) {
         titleInput.value = file.name.replace(/\.[^.]+$/, '');
       }
-      startBtn.disabled = false;
+      updateStartBtnState();
     }
 
     dropzone.addEventListener('click', () => fileInput.click());
@@ -628,6 +725,9 @@
         chips.push(hw.has_transkun
           ? `<span class="chip ok">Transkun 就緒</span>`
           : `<span class="chip warn">未安裝 Transkun</span>`);
+        chips.push(hw.has_yt_dlp
+          ? `<span class="chip ok">YouTube 下載就緒</span>`
+          : `<span class="chip warn">未安裝 yt-dlp</span>`);
         document.getElementById('envChips').innerHTML = chips.join('');
       } catch (err) {
         document.getElementById('envChips').innerHTML = `<span class="chip warn">無法讀取環境狀態</span>`;
@@ -683,7 +783,7 @@
         if (job.status !== 'running') {
           clearInterval(pollTimer);
           pollTimer = null;
-          startBtn.disabled = !selectedFileObj;
+          updateStartBtnState();
           document.getElementById('rescoreBtn').disabled = false;
           loadJobList();
         }
@@ -742,6 +842,20 @@
         <div class="metric"><div class="k">${escapeHtml(m.k)}</div><div class="v">${escapeHtml(m.v)}</div></div>
       `).join('');
 
+      // Listening check audio player (comparison.wav)
+      const audioBox = document.getElementById('audioCheckBox');
+      const audioEl = document.getElementById('comparisonAudio');
+      if (job.comparison_wav_url && job.status === 'done') {
+        const targetSrc = `${job.comparison_wav_url}?job=${encodeURIComponent(job.job_id)}`;
+        if (audioEl.dataset.src !== targetSrc) {
+          audioEl.dataset.src = targetSrc;
+          audioEl.src = `${job.comparison_wav_url}?t=${Date.now()}`;
+        }
+        audioBox.style.display = 'block';
+      } else {
+        audioBox.style.display = 'none';
+      }
+
       // Downloads
       const files = job.files || [];
       document.getElementById('downloadLinks').innerHTML = files.map(f => {
@@ -786,51 +900,75 @@
       document.getElementById('lightbox').style.display = 'flex';
     }
 
+    function collectCommonPayload() {
+      return {
+        title: document.getElementById('titleInput').value.trim() || null,
+        quantize: Number(document.getElementById('quantizeSelect').value),
+        max_hand_notes: Number(document.getElementById('maxHandNotes').value),
+        max_hand_span: 12,
+        detect_modulations: document.getElementById('detectModulations').checked,
+        video_mode: document.getElementById('videoMode').value,
+        device: document.getElementById('deviceSelect').value,
+        key_override: document.getElementById('keyOverride').value.trim() || null,
+        meter_override: document.getElementById('meterOverride').value.trim() || null,
+        start_sec: document.getElementById('startSec').value.trim() || null,
+        end_sec: document.getElementById('endSec').value.trim() || null,
+      };
+    }
+
     startBtn.addEventListener('click', async () => {
-      if (!selectedFileObj) return;
       startBtn.disabled = true;
       progressWrap.style.display = 'block';
       progressFill.style.width = '5%';
-      progressText.textContent = '正在上傳檔案...';
 
       try {
-        const upRes = await fetch(`/api/upload?filename=${encodeURIComponent(selectedFileObj.name)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/octet-stream' },
-          body: selectedFileObj,
-        });
-        const upData = await upRes.json();
-        if (!upRes.ok) throw new Error(upData.error || '上傳失敗');
+        if (sourceMode === 'youtube') {
+          const url = youtubeUrlInput.value.trim();
+          if (!url) throw new Error('請輸入 YouTube 網址。');
+          progressText.textContent = '正在連線 YouTube 並下載音訊／影片...';
+          const payload = {
+            ...collectCommonPayload(),
+            url,
+            cookies_from_browser: document.getElementById('cookiesBrowser').value || null,
+          };
+          const res = await fetch('/api/jobs/youtube', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || '啟動 YouTube 轉譜失敗');
+          currentJobId = data.job_id;
+          renderJob(data);
+          loadJobList();
+          startPolling(currentJobId);
+        } else {
+          if (!selectedFileObj) return;
+          progressText.textContent = '正在上傳檔案...';
+          const upRes = await fetch(`/api/upload?filename=${encodeURIComponent(selectedFileObj.name)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: selectedFileObj,
+          });
+          const upData = await upRes.json();
+          if (!upRes.ok) throw new Error(upData.error || '上傳失敗');
 
-        currentJobId = upData.job_id;
-        const payload = {
-          title: document.getElementById('titleInput').value.trim() || null,
-          quantize: Number(document.getElementById('quantizeSelect').value),
-          max_hand_notes: Number(document.getElementById('maxHandNotes').value),
-          max_hand_span: 12,
-          detect_modulations: document.getElementById('detectModulations').checked,
-          video_mode: document.getElementById('videoMode').value,
-          device: document.getElementById('deviceSelect').value,
-          key_override: document.getElementById('keyOverride').value.trim() || null,
-          meter_override: document.getElementById('meterOverride').value.trim() || null,
-          start_sec: document.getElementById('startSec').value || null,
-          end_sec: document.getElementById('endSec').value || null,
-        };
+          currentJobId = upData.job_id;
+          const runRes = await fetch(`/api/jobs/${currentJobId}/run`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(collectCommonPayload()),
+          });
+          const runData = await runRes.json();
+          if (!runRes.ok) throw new Error(runData.error || '啟動轉譜失敗');
 
-        const runRes = await fetch(`/api/jobs/${currentJobId}/run`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-        const runData = await runRes.json();
-        if (!runRes.ok) throw new Error(runData.error || '啟動轉譜失敗');
-
-        renderJob(runData);
-        loadJobList();
-        startPolling(currentJobId);
+          renderJob(runData);
+          loadJobList();
+          startPolling(currentJobId);
+        }
       } catch (err) {
         alert(err.message || String(err));
-        startBtn.disabled = false;
+        updateStartBtnState();
         progressWrap.style.display = 'none';
       }
     });

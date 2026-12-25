@@ -11,7 +11,7 @@ from .midi_io import read_midi_notes, write_midi_notes
 from .models import AnalysisResult, BeatGrid, QAReport, load_json, save_json
 from .preprocess import extract_audio_wav
 from .probe import MIDI_EXTENSIONS, VIDEO_EXTENSIONS, detect_hardware, probe_media
-from .render import evaluate_qa, render_with_musescore
+from .render import evaluate_qa, render_comparison_wav, render_with_musescore
 from .scoring import analyze_key, build_grand_staff_musicxml, detect_beats
 from .transcribe import transcribe_audio
 from .video import (
@@ -22,6 +22,27 @@ from .video import (
     parse_roi_string,
 )
 from .video.fusion import load_video_priors
+from .youtube import download_youtube_media, is_youtube_url, parse_timecode_to_seconds
+
+
+def resolve_media_input(
+    input_source: Path | str,
+    work_dir: Path,
+    video_mode: str = "auto",
+    cookies_from_browser: str | None = None,
+) -> Path:
+    """Resolve a local file path or download a YouTube URL into work_dir."""
+    if is_youtube_url(input_source):
+        return download_youtube_media(
+            url=str(input_source),
+            work_dir=work_dir,
+            video_mode=video_mode,
+            cookies_from_browser=cookies_from_browser,
+        )
+    path = Path(input_source).resolve()
+    if not path.exists():
+        raise FileNotFoundError(f"找不到輸入檔案：{input_source}")
+    return path
 
 
 def _auto_detect_synthesia(input_path: Path, work_dir: Path) -> bool:
@@ -73,7 +94,7 @@ def run_synthesia(
 
 
 def run_extract(
-    input_path: Path,
+    input_path: Path | str,
     work_dir: Path,
     engine: str = "auto",
     profile: str = "accurate",
@@ -83,13 +104,21 @@ def run_extract(
     left_color: str | None = None,
     right_color: str | None = None,
     filter_video_noise: bool = False,
-    start_sec: float | None = None,
-    end_sec: float | None = None,
+    start_sec: float | str | None = None,
+    end_sec: float | str | None = None,
+    cookies_from_browser: str | None = None,
 ) -> AnalysisResult:
     """Extract audio/video priors, transcribe to MIDI, fuse hands, and analyze key/tempo."""
-    input_path = input_path.resolve()
     work_dir = work_dir.resolve()
     work_dir.mkdir(parents=True, exist_ok=True)
+    input_path = resolve_media_input(
+        input_source=input_path,
+        work_dir=work_dir,
+        video_mode=video_mode,
+        cookies_from_browser=cookies_from_browser,
+    )
+    start_sec = parse_timecode_to_seconds(start_sec)
+    end_sec = parse_timecode_to_seconds(end_sec)
 
     midi_path = work_dir / "performance.mid"
     wav_path: Path | None = None
@@ -282,7 +311,7 @@ def run_render(
     output_dir: Path | None = None,
     require_musescore: bool = False,
 ) -> QAReport:
-    """Render MusicXML with MuseScore CLI and generate `qa_report.json`."""
+    """Render MusicXML with MuseScore CLI, build comparison.wav preview, and write `qa_report.json`."""
     work_dir = work_dir.resolve()
     out_dir = (output_dir or work_dir).resolve()
     xml_path = work_dir / "score.musicxml"
@@ -298,6 +327,20 @@ def run_render(
         base_name="score",
         require_musescore=require_musescore,
     )
+
+    # Generate listening-check audio mix (original audio + synthesized transcribed notes)
+    midi_path = work_dir / "performance.mid"
+    audio_wav = work_dir / "audio.wav"
+    if midi_path.exists():
+        try:
+            render_comparison_wav(
+                midi_path=midi_path,
+                output_wav=out_dir / "comparison.wav",
+                original_wav=audio_wav if audio_wav.exists() else None,
+            )
+        except Exception as exc:
+            render_warnings.append(f"comparison.wav preview generation skipped: {exc}")
+
     return evaluate_qa(
         musicxml_path=xml_path,
         score_stats=stats,
@@ -309,7 +352,7 @@ def run_render(
 
 
 def run_full_pipeline(
-    input_path: Path,
+    input_path: Path | str,
     output_dir: Path,
     engine: str = "auto",
     profile: str = "accurate",
@@ -328,18 +371,28 @@ def run_full_pipeline(
     detect_modulations: bool | None = None,
     max_hand_notes: int = 4,
     max_hand_span: int = 12,
-    start_sec: float | None = None,
-    end_sec: float | None = None,
+    start_sec: float | str | None = None,
+    end_sec: float | str | None = None,
+    cookies_from_browser: str | None = None,
     title: str | None = None,
     require_musescore: bool = False,
 ) -> QAReport:
-    """One-shot standalone conversion from audio/video/MIDI to sheet music."""
+    """One-shot standalone conversion from audio/video/YouTube/MIDI to sheet music."""
     output_dir = output_dir.resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    probe_media(input_path, work_dir=output_dir)
+    resolved_input = resolve_media_input(
+        input_source=input_path,
+        work_dir=output_dir,
+        video_mode=video_mode,
+        cookies_from_browser=cookies_from_browser,
+    )
+    resolved_start = parse_timecode_to_seconds(start_sec)
+    resolved_end = parse_timecode_to_seconds(end_sec)
+
+    probe_media(resolved_input, work_dir=output_dir)
     run_extract(
-        input_path=input_path,
+        input_path=resolved_input,
         work_dir=output_dir,
         engine=engine,
         profile=profile,
@@ -349,8 +402,8 @@ def run_full_pipeline(
         left_color=left_color,
         right_color=right_color,
         filter_video_noise=filter_video_noise,
-        start_sec=start_sec,
-        end_sec=end_sec,
+        start_sec=resolved_start,
+        end_sec=resolved_end,
     )
     run_score(
         work_dir=output_dir,
@@ -364,6 +417,6 @@ def run_full_pipeline(
         detect_modulations=detect_modulations,
         max_hand_notes=max_hand_notes,
         max_hand_span=max_hand_span,
-        title=title or input_path.stem,
+        title=title or resolved_input.stem,
     )
     return run_render(work_dir=output_dir, output_dir=output_dir, require_musescore=require_musescore)

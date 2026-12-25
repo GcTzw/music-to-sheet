@@ -60,17 +60,26 @@ def detect_hardware() -> dict[str, Any]:
         except Exception:
             pass
 
+    ffmpeg_bin = shutil.which("ffmpeg")
+    musescore_bin = find_musescore_binary()
+    has_transkun = importlib.util.find_spec("transkun") is not None or shutil.which("transkun") is not None
+    has_yt_dlp = importlib.util.find_spec("yt_dlp") is not None or shutil.which("yt-dlp") is not None
+
     return {
         "device": "cuda" if has_cuda else ("mps" if has_mps else "cpu"),
         "has_cuda": has_cuda,
         "has_mps": has_mps,
         "gpu_name": gpu_name,
-        "ffmpeg": shutil.which("ffmpeg"),
+        "ffmpeg": ffmpeg_bin,
         "ffprobe": shutil.which("ffprobe"),
-        "musescore": find_musescore_binary(),
+        "musescore": musescore_bin,
         "xvfb_run": shutil.which("xvfb-run"),
+        "has_ffmpeg": bool(ffmpeg_bin),
+        "has_musescore": bool(musescore_bin),
+        "has_transkun": has_transkun,
+        "has_yt_dlp": has_yt_dlp,
         "backends": {
-            "transkun": importlib.util.find_spec("transkun") is not None or shutil.which("transkun") is not None,
+            "transkun": has_transkun,
             "basic_pitch": importlib.util.find_spec("basic_pitch") is not None,
             "beat_this": importlib.util.find_spec("beat_this") is not None,
         },
