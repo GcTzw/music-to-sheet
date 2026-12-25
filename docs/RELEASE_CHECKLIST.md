@@ -45,7 +45,8 @@
 | GUI v1 | 內建輕量 Web GUI（方案 A）+ 跨平台雙擊啟動檔 | 已完成 | 零額外套件依賴，支援快速重排與譜面預覽 |
 | Phase 5 | YouTube 網址直接下載 (`yt-dlp`) + `MM:SS` 裁切 + `comparison.wav` 聽覺檢核 | 已完成 | CLI 與 GUI 同步支援 |
 | Phase 7 | ONNX 版 Basic Pitch（Python 3.12 純 CPU 快速模式） | 已完成 | 避開 TensorFlow 衝突，CLI / GUI / 一鍵安裝腳本同步支援 |
-| **Phase 8** | **`follow` 彈性速度量化（Rubato 局部拍點追蹤）** | **已完成** | 鎖相追蹤漸慢／彈性速度演奏，CLI / GUI 同步支援 |
+| Phase 8 | `follow` 彈性速度量化（Rubato 局部拍點追蹤） | 已完成 | 鎖相追蹤漸慢／彈性速度演奏，CLI / GUI 同步支援 |
+| **GUI v2** | **聽覺檢核即時雙手五線譜游標 + 88 鍵鋼琴鍵盤** | **已完成** | `score_timeline.json` 60fps 同步高亮音符、點擊跳轉與變速試聽 |
 
 ---
 

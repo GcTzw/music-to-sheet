@@ -429,6 +429,80 @@
       width: 100%;
       height: 36px;
     }
+    .audio-head-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    .audio-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .audio-controls select {
+      padding: 3px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #fff;
+      font-size: 12px;
+      color: var(--ink);
+    }
+    .live-score-wrap {
+      margin-top: 10px;
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+      display: none;
+    }
+    .live-hud {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 8px;
+      font-size: 12px;
+    }
+    .hud-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #eef2f7;
+      color: var(--ink);
+      font-weight: 600;
+    }
+    .hud-pill.rh { background: #dbeafe; color: #1d4ed8; }
+    .hud-pill.lh { background: #d1fae5; color: #047857; }
+    .hud-pill.key { background: #fef3c7; color: #92400e; }
+    #liveScoreCanvas {
+      width: 100%;
+      height: 224px;
+      display: block;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    #livePianoCanvas {
+      width: 100%;
+      height: 48px;
+      display: block;
+      margin-top: 6px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+    .live-tip {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 5px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
   </style>
 </head>
 <body>
@@ -604,9 +678,42 @@
           <div class="metrics-grid" id="metricsGrid"></div>
 
           <div class="audio-check-box" id="audioCheckBox">
-            <div class="head">聽覺檢核試聽（comparison.wav）</div>
-            <div class="hint">左聲道偏重原曲、右聲道偏重轉譜合成音，戴耳機播放可快速檢查有無漏音或拍子偏移。</div>
+            <div class="audio-head-row">
+              <div class="head" style="margin-bottom:0;">聽覺檢核試聽與即時樂譜游標（comparison.wav）</div>
+              <div class="audio-controls">
+                <label>速度：
+                  <select id="playbackRateSelect">
+                    <option value="0.5">0.5x</option>
+                    <option value="0.75">0.75x</option>
+                    <option value="1" selected>1.0x</option>
+                    <option value="1.25">1.25x</option>
+                  </select>
+                </label>
+                <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+                  <input type="checkbox" id="followPlayhead" checked /> 自動跟隨游標
+                </label>
+              </div>
+            </div>
+            <div class="hint">左聲道偏重原曲、右聲道偏重轉譜合成音；播放時下方雙手五線譜與鋼琴鍵盤會即時高亮目前演奏的音符。</div>
             <audio id="comparisonAudio" controls preload="metadata"></audio>
+
+            <div class="live-score-wrap" id="liveScoreWrap">
+              <div class="live-hud" id="liveHud">
+                <span class="hud-pill" id="hudPos">第 1 小節 · 第 1.0 拍</span>
+                <span class="hud-pill key" id="hudKey">Key: —</span>
+                <span class="hud-pill rh" id="hudRh">右手：—</span>
+                <span class="hud-pill lh" id="hudLh">左手：—</span>
+              </div>
+              <canvas id="liveScoreCanvas" title="點擊任意小節或音符可跳轉播放"></canvas>
+              <canvas id="livePianoCanvas"></canvas>
+              <div class="live-tip">
+                <span>點擊上方五線譜任意位置可直接跳轉試聽（藍＝右手高音譜、綠＝左手低音譜、紅線＝目前播放位置）</span>
+                <span id="liveMeasureCount"></span>
+              </div>
+            </div>
+            <div id="liveTimelineHint" style="display:none;font-size:12px;color:var(--muted);margin-top:8px;">
+              此舊紀錄尚未產生同步時間軸，點擊下方「立即重新排版」即可啟用即時五線譜游標。
+            </div>
           </div>
 
           <div class="downloads" id="downloadLinks"></div>
@@ -876,18 +983,33 @@
         <div class="metric"><div class="k">${escapeHtml(m.k)}</div><div class="v">${escapeHtml(m.v)}</div></div>
       `).join('');
 
-      // Listening check audio player (comparison.wav)
+      // Listening check audio player (comparison.wav) + live score playhead
       const audioBox = document.getElementById('audioCheckBox');
       const audioEl = document.getElementById('comparisonAudio');
+      const liveWrap = document.getElementById('liveScoreWrap');
+      const liveHint = document.getElementById('liveTimelineHint');
       if (job.comparison_wav_url && job.status === 'done') {
         const targetSrc = `${job.comparison_wav_url}?job=${encodeURIComponent(job.job_id)}`;
         if (audioEl.dataset.src !== targetSrc) {
           audioEl.dataset.src = targetSrc;
           audioEl.src = `${job.comparison_wav_url}?t=${Date.now()}`;
+          audioEl.playbackRate = Number(document.getElementById('playbackRateSelect').value || 1);
         }
         audioBox.style.display = 'block';
+        if (job.timeline_url) {
+          liveHint.style.display = 'none';
+          const tlKey = `${job.job_id}|${st.grid_mode || ''}|${st.key_label || ''}|${st.measure_count || ''}|${st.right_hand_notes || ''}|${st.left_hand_notes || ''}`;
+          loadScoreTimeline(job.timeline_url, tlKey);
+        } else {
+          liveWrap.style.display = 'none';
+          liveHint.style.display = 'block';
+          activeTimeline = null;
+        }
       } else {
         audioBox.style.display = 'none';
+        liveWrap.style.display = 'none';
+        liveHint.style.display = 'none';
+        activeTimeline = null;
       }
 
       // Downloads
@@ -1016,6 +1138,7 @@
       if (!currentJobId) return;
       const btn = document.getElementById('rescoreBtn');
       btn.disabled = true;
+      loadedTimelineKey = null;
       try {
         const payload = {
           quantize: Number(document.getElementById('rsQuantize').value),
@@ -1039,6 +1162,524 @@
         btn.disabled = false;
       }
     });
+
+    // =========================================================================
+    // Live Audio-Synced Grand Staff Playhead & Mini 88-Key Piano Keyboard
+    // =========================================================================
+    let activeTimeline = null;
+    let loadedTimelineKey = null;
+    let liveScrollX = 0;
+    let liveRafId = null;
+
+    const CLEF_MARGIN = 58;
+    const MEASURE_WIDTH = 176;
+    const MEAS_PAD_L = 14;
+    const MEAS_INNER_W = MEASURE_WIDTH - 24;
+    const LINE_GAP = 10;
+    const HALF_STEP = LINE_GAP / 2;
+    const TREBLE_BOTTOM_Y = 82;   // E4 (diatonic 30)
+    const BASS_BOTTOM_Y = 178;    // G2 (diatonic 18)
+
+    const SHARP_STEPS = ['F', 'C', 'G', 'D', 'A', 'E', 'B'];
+    const FLAT_STEPS = ['B', 'E', 'A', 'D', 'G', 'C', 'F'];
+    const TREBLE_SHARP_POS = [38, 35, 39, 36, 33, 37, 34]; // F5 C5 G5 D5 A4 E5 B4
+    const TREBLE_FLAT_POS  = [34, 37, 33, 36, 32, 35, 31]; // B4 E5 A4 D5 G4 C5 F4
+    const BASS_SHARP_POS   = [24, 21, 25, 22, 19, 23, 20]; // F3 C3 G3 D3 A2 E3 B2
+    const BASS_FLAT_POS    = [20, 23, 19, 22, 18, 21, 17]; // B2 E3 A2 D3 G2 C3 F2
+
+    const audioElGlobal = document.getElementById('comparisonAudio');
+    const scoreCanvas = document.getElementById('liveScoreCanvas');
+    const pianoCanvas = document.getElementById('livePianoCanvas');
+
+    function keySignatureMap(fifths) {
+      const m = { C: 0, D: 0, E: 0, F: 0, G: 0, A: 0, B: 0 };
+      if (fifths > 0) {
+        for (let i = 0; i < Math.min(7, fifths); i++) m[SHARP_STEPS[i]] = 1;
+      } else if (fifths < 0) {
+        for (let i = 0; i < Math.min(7, -fifths); i++) m[FLAT_STEPS[i]] = -1;
+      }
+      return m;
+    }
+
+    async function loadScoreTimeline(url, key) {
+      if (loadedTimelineKey === key && activeTimeline) {
+        document.getElementById('liveScoreWrap').style.display = 'block';
+        drawLiveFrame();
+        return;
+      }
+      try {
+        const res = await fetch(`${url}?t=${Date.now()}`);
+        if (!res.ok) return;
+        const tl = await res.json();
+        activeTimeline = tl;
+        loadedTimelineKey = key;
+        liveScrollX = 0;
+        document.getElementById('liveScoreWrap').style.display = 'block';
+        document.getElementById('liveMeasureCount').textContent =
+          `共 ${(tl.measures || []).length} 小節 · ${(tl.notes || []).length} 個音符`;
+        drawLiveFrame();
+      } catch (err) {
+        console.warn('無法載入 score_timeline.json', err);
+      }
+    }
+
+    function timeToPlayhead(t, tl) {
+      const measures = tl.measures || [];
+      if (!measures.length) return { mIdx: 0, frac: 0, x: MEAS_PAD_L, measure: null };
+      let mIdx = 0;
+      for (let i = 0; i < measures.length; i++) {
+        if (t >= measures[i].start_sec) {
+          mIdx = i;
+        } else {
+          break;
+        }
+      }
+      const m = measures[mIdx];
+      const span = Math.max(0.05, m.end_sec - m.start_sec);
+      const frac = Math.max(0, Math.min(1, (t - m.start_sec) / span));
+      const x = mIdx * MEASURE_WIDTH + MEAS_PAD_L + frac * MEAS_INNER_W;
+      return { mIdx, frac, x, measure: m };
+    }
+
+    function xToTime(contentX, tl) {
+      const measures = tl.measures || [];
+      if (!measures.length) return 0;
+      const rawIdx = Math.floor(contentX / MEASURE_WIDTH);
+      const mIdx = Math.max(0, Math.min(measures.length - 1, rawIdx));
+      const frac = Math.max(0, Math.min(0.999, (contentX - mIdx * MEASURE_WIDTH - MEAS_PAD_L) / MEAS_INNER_W));
+      const m = measures[mIdx];
+      return m.start_sec + frac * Math.max(0.05, m.end_sec - m.start_sec);
+    }
+
+    function diatonicToY(diatonic, hand) {
+      if (hand === 'right') {
+        return TREBLE_BOTTOM_Y - (diatonic - 30) * HALF_STEP;
+      }
+      return BASS_BOTTOM_Y - (diatonic - 18) * HALF_STEP;
+    }
+
+    function drawLiveFrame() {
+      if (!activeTimeline) return;
+      const tl = activeTimeline;
+      const t = audioElGlobal.currentTime || 0;
+      const ph = timeToPlayhead(t, tl);
+      const measures = tl.measures || [];
+      const notes = tl.notes || [];
+
+      // Collect currently sounding notes
+      const activeRh = [];
+      const activeLh = [];
+      const activeKeys = new Map(); // midi pitch -> 'right' | 'left'
+      for (let i = 0; i < notes.length; i++) {
+        const n = notes[i];
+        if (t >= n.audio_start - 0.015 && t <= n.audio_end + 0.015) {
+          if (n.hand === 'right') {
+            activeRh.push(n);
+            activeKeys.set(n.pitch, 'right');
+          } else {
+            activeLh.push(n);
+            if (!activeKeys.has(n.pitch)) activeKeys.set(n.pitch, 'left');
+          }
+        }
+      }
+
+      // Update live HUD pills
+      if (ph.measure) {
+        const beatsPerBar = tl.beats_per_measure || 4;
+        const beatPos = (1 + ph.frac * beatsPerBar).toFixed(1);
+        document.getElementById('hudPos').textContent = `第 ${ph.measure.number} 小節 · 第 ${beatPos} 拍`;
+        document.getElementById('hudKey').textContent = `Key: ${ph.measure.key_label}`;
+      }
+      const rhNames = [...new Set(activeRh.sort((a, b) => a.pitch - b.pitch).map(n => n.name))];
+      const lhNames = [...new Set(activeLh.sort((a, b) => a.pitch - b.pitch).map(n => n.name))];
+      document.getElementById('hudRh').textContent = `右手：${rhNames.length ? rhNames.join(' · ') : '—'}`;
+      document.getElementById('hudLh').textContent = `左手：${lhNames.length ? lhNames.join(' · ') : '—'}`;
+
+      // Prepare high-DPI canvas
+      const dpr = window.devicePixelRatio || 1;
+      const cssW = Math.max(320, scoreCanvas.clientWidth || 720);
+      const cssH = 224;
+      if (scoreCanvas.width !== Math.round(cssW * dpr) || scoreCanvas.height !== Math.round(cssH * dpr)) {
+        scoreCanvas.width = Math.round(cssW * dpr);
+        scoreCanvas.height = Math.round(cssH * dpr);
+      }
+      const ctx = scoreCanvas.getContext('2d');
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, cssW, cssH);
+
+      const viewW = cssW - CLEF_MARGIN;
+      const totalW = Math.max(viewW, measures.length * MEASURE_WIDTH + 30);
+      if (document.getElementById('followPlayhead').checked) {
+        const targetScroll = Math.max(0, Math.min(totalW - viewW, ph.x - viewW * 0.28));
+        liveScrollX = targetScroll;
+      } else {
+        liveScrollX = Math.max(0, Math.min(totalW - viewW, liveScrollX));
+      }
+
+      // Clip scrollable score area
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(CLEF_MARGIN, 0, viewW, cssH);
+      ctx.clip();
+
+      const firstVis = Math.max(0, Math.floor(liveScrollX / MEASURE_WIDTH) - 1);
+      const lastVis = Math.min(measures.length - 1, Math.ceil((liveScrollX + viewW) / MEASURE_WIDTH) + 1);
+
+      // Highlight current measure background
+      if (ph.measure) {
+        const mx = CLEF_MARGIN + ph.mIdx * MEASURE_WIDTH - liveScrollX;
+        ctx.fillStyle = 'rgba(37, 99, 235, 0.065)';
+        ctx.fillRect(mx, 14, MEASURE_WIDTH, cssH - 22);
+      }
+
+      // Draw staff lines across visible area
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 5; i++) {
+        const yT = TREBLE_BOTTOM_Y - i * LINE_GAP;
+        const yB = BASS_BOTTOM_Y - i * LINE_GAP;
+        ctx.beginPath();
+        ctx.moveTo(CLEF_MARGIN, yT);
+        ctx.lineTo(cssW, yT);
+        ctx.moveTo(CLEF_MARGIN, yB);
+        ctx.lineTo(cssW, yB);
+        ctx.stroke();
+      }
+
+      // Draw measure barlines, measure numbers, and mid-song key change tags
+      for (let i = firstVis; i <= lastVis; i++) {
+        const m = measures[i];
+        const x0 = CLEF_MARGIN + i * MEASURE_WIDTH - liveScrollX;
+        const x1 = x0 + MEASURE_WIDTH;
+
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x1, TREBLE_BOTTOM_Y - 4 * LINE_GAP);
+        ctx.lineTo(x1, BASS_BOTTOM_Y);
+        ctx.stroke();
+
+        ctx.fillStyle = i === ph.mIdx ? '#2563eb' : '#64748b';
+        ctx.font = i === ph.mIdx ? '700 11px sans-serif' : '11px sans-serif';
+        ctx.fillText(String(m.number), x0 + 5, 22);
+
+        if (m.is_key_change && i > 0) {
+          ctx.fillStyle = '#92400e';
+          ctx.font = '700 10px sans-serif';
+          ctx.fillText(`Key: ${m.key_label}`, x0 + 26, 22);
+        }
+      }
+
+      // Draw notes in visible measures
+      const mTicks = tl.measure_ticks || 48;
+      const firstBarNum = firstVis + 1;
+      const lastBarNum = lastVis + 1;
+
+      // Track accidental state per measure
+      const measAccState = new Map();
+      for (let i = 0; i < notes.length; i++) {
+        const n = notes[i];
+        if (n.measure < firstBarNum || n.measure > lastBarNum) continue;
+        const mIdx = n.measure - 1;
+        const m = measures[mIdx];
+        if (!m) continue;
+
+        const tickInBar = n.start_tick - m.start_tick;
+        const x = CLEF_MARGIN + mIdx * MEASURE_WIDTH + 14 + (tickInBar / mTicks) * (MEASURE_WIDTH - 24) - liveScrollX;
+        const y = diatonicToY(n.diatonic, n.hand);
+        const durTicks = Math.max(3, n.end_tick - n.start_tick);
+        const isActive = (t >= n.audio_start - 0.015 && t <= n.audio_end + 0.015);
+        const isHollow = durTicks >= 24;
+
+        // Ledger lines
+        ctx.strokeStyle = isActive ? (n.hand === 'right' ? '#2563eb' : '#059669') : '#64748b';
+        ctx.lineWidth = 1;
+        if (n.hand === 'right') {
+          if (n.diatonic <= 28) {
+            for (let d = 28; d >= n.diatonic; d -= 2) {
+              const ly = diatonicToY(d, 'right');
+              ctx.beginPath(); ctx.moveTo(x - 8, ly); ctx.lineTo(x + 8, ly); ctx.stroke();
+            }
+          } else if (n.diatonic >= 40) {
+            for (let d = 40; d <= n.diatonic; d += 2) {
+              const ly = diatonicToY(d, 'right');
+              ctx.beginPath(); ctx.moveTo(x - 8, ly); ctx.lineTo(x + 8, ly); ctx.stroke();
+            }
+          }
+        } else {
+          if (n.diatonic <= 16) {
+            for (let d = 16; d >= n.diatonic; d -= 2) {
+              const ly = diatonicToY(d, 'left');
+              ctx.beginPath(); ctx.moveTo(x - 8, ly); ctx.lineTo(x + 8, ly); ctx.stroke();
+            }
+          } else if (n.diatonic >= 28) {
+            for (let d = 28; d <= n.diatonic; d += 2) {
+              const ly = diatonicToY(d, 'left');
+              ctx.beginPath(); ctx.moveTo(x - 8, ly); ctx.lineTo(x + 8, ly); ctx.stroke();
+            }
+          }
+        }
+
+        // Determine if accidental symbol should be drawn
+        if (!measAccState.has(n.measure)) {
+          measAccState.set(n.measure, keySignatureMap(m.fifths || 0));
+        }
+        const stateMap = measAccState.get(n.measure);
+        const pitchKey = `${n.step}${n.octave}`;
+        const expectedAlter = (pitchKey in stateMap) ? stateMap[pitchKey] : stateMap[n.step];
+        if (n.alter !== expectedAlter) {
+          const sym = n.alter === 1 ? '♯' : (n.alter === -1 ? '♭' : '♮');
+          ctx.fillStyle = isActive ? (n.hand === 'right' ? '#1d4ed8' : '#047857') : '#334155';
+          ctx.font = '700 12px serif';
+          ctx.fillText(sym, x - 14, y + 4);
+          stateMap[pitchKey] = n.alter;
+        }
+
+        const baseColor = n.hand === 'right' ? '#1e293b' : '#334155';
+        const activeColor = n.hand === 'right' ? '#2563eb' : '#059669';
+        const color = isActive ? activeColor : baseColor;
+
+        // Active glow ring + duration tail
+        if (isActive) {
+          const tailW = Math.max(10, (durTicks / mTicks) * (MEASURE_WIDTH - 24));
+          ctx.fillStyle = n.hand === 'right' ? 'rgba(37, 99, 235, 0.18)' : 'rgba(5, 150, 105, 0.18)';
+          ctx.fillRect(x, y - 4, tailW, 8);
+          ctx.beginPath();
+          ctx.arc(x, y, 9.5, 0, Math.PI * 2);
+          ctx.fillStyle = n.hand === 'right' ? 'rgba(37, 99, 235, 0.24)' : 'rgba(5, 150, 105, 0.24)';
+          ctx.fill();
+        }
+
+        // Stem (omit for whole notes >= 48 ticks)
+        if (durTicks < 48) {
+          const midDiatonic = n.hand === 'right' ? 34 : 22;
+          const stemUp = n.diatonic < midDiatonic;
+          ctx.strokeStyle = color;
+          ctx.lineWidth = isActive ? 1.8 : 1.2;
+          ctx.beginPath();
+          if (stemUp) {
+            ctx.moveTo(x + 4.5, y);
+            ctx.lineTo(x + 4.5, y - 24);
+          } else {
+            ctx.moveTo(x - 4.5, y);
+            ctx.lineTo(x - 4.5, y + 24);
+          }
+          ctx.stroke();
+        }
+
+        // Notehead
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(-0.28);
+        const rx = isActive ? 5.8 : 4.8;
+        const ry = isActive ? 4.2 : 3.5;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        if (isHollow) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fill();
+          ctx.lineWidth = isActive ? 2.2 : 1.6;
+          ctx.strokeStyle = color;
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = color;
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // Crisp note name tag when active
+        if (isActive) {
+          ctx.fillStyle = activeColor;
+          ctx.font = '700 10px sans-serif';
+          const labelY = n.hand === 'right' ? Math.max(12, y - 10) : Math.min(cssH - 4, y + 16);
+          ctx.fillText(n.name, x - 9, labelY);
+        }
+      }
+
+      // Draw smooth vertical crimson playhead
+      const px = CLEF_MARGIN + ph.x - liveScrollX;
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(px, 12);
+      ctx.lineTo(px, cssH - 8);
+      ctx.stroke();
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.moveTo(px - 5, 10);
+      ctx.lineTo(px + 5, 10);
+      ctx.lineTo(px, 17);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.restore(); // end clip
+
+      // Draw fixed left clef + key signature panel
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, 0, CLEF_MARGIN, cssH);
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 5; i++) {
+        const yT = TREBLE_BOTTOM_Y - i * LINE_GAP;
+        const yB = BASS_BOTTOM_Y - i * LINE_GAP;
+        ctx.beginPath();
+        ctx.moveTo(8, yT); ctx.lineTo(CLEF_MARGIN, yT);
+        ctx.moveTo(8, yB); ctx.lineTo(CLEF_MARGIN, yB);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(8, TREBLE_BOTTOM_Y - 4 * LINE_GAP);
+      ctx.lineTo(8, BASS_BOTTOM_Y);
+      ctx.stroke();
+
+      // Clef glyphs
+      ctx.fillStyle = '#1e293b';
+      ctx.font = '38px serif';
+      ctx.fillText('𝄞', 11, TREBLE_BOTTOM_Y + 3);
+      ctx.font = '28px serif';
+      ctx.fillText('𝄢', 12, BASS_BOTTOM_Y - 12);
+
+      // Active key signature accidentals in margin
+      const curFifths = ph.measure ? (ph.measure.fifths || 0) : 0;
+      if (curFifths !== 0) {
+        const sym = curFifths > 0 ? '♯' : '♭';
+        const count = Math.min(4, Math.abs(curFifths));
+        const tPos = curFifths > 0 ? TREBLE_SHARP_POS : TREBLE_FLAT_POS;
+        const bPos = curFifths > 0 ? BASS_SHARP_POS : BASS_FLAT_POS;
+        ctx.font = '700 11px serif';
+        ctx.fillStyle = '#334155';
+        for (let k = 0; k < count; k++) {
+          ctx.fillText(sym, 34 + k * 5.5, diatonicToY(tPos[k], 'right') + 4);
+          ctx.fillText(sym, 34 + k * 5.5, diatonicToY(bPos[k], 'left') + 4);
+        }
+      }
+
+      // Divider line between clef margin and scrolling staff
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(CLEF_MARGIN, 0);
+      ctx.lineTo(CLEF_MARGIN, cssH);
+      ctx.stroke();
+
+      ctx.restore();
+
+      // Draw synchronized mini 88-key piano keyboard
+      drawMiniPiano(activeKeys);
+    }
+
+    function drawMiniPiano(activeKeys) {
+      const dpr = window.devicePixelRatio || 1;
+      const cssW = Math.max(320, pianoCanvas.clientWidth || 720);
+      const cssH = 48;
+      if (pianoCanvas.width !== Math.round(cssW * dpr) || pianoCanvas.height !== Math.round(cssH * dpr)) {
+        pianoCanvas.width = Math.round(cssW * dpr);
+        pianoCanvas.height = Math.round(cssH * dpr);
+      }
+      const ctx = pianoCanvas.getContext('2d');
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, cssW, cssH);
+
+      const BLACK_PCS = new Set([1, 3, 6, 8, 10]);
+      const whitePitches = [];
+      for (let p = 21; p <= 108; p++) {
+        if (!BLACK_PCS.has(p % 12)) whitePitches.push(p);
+      }
+      const wKeyW = cssW / whitePitches.length;
+      const whiteX = new Map();
+
+      // Draw 52 white keys
+      whitePitches.forEach((p, idx) => {
+        const x = idx * wKeyW;
+        whiteX.set(p, x);
+        const hand = activeKeys.get(p);
+        ctx.fillStyle = hand === 'right' ? '#60a5fa' : (hand === 'left' ? '#34d399' : '#ffffff');
+        ctx.fillRect(x, 0, wKeyW, cssH);
+        ctx.strokeStyle = '#cbd5e1';
+        ctx.lineWidth = 0.7;
+        ctx.strokeRect(x, 0, wKeyW, cssH);
+
+        if (p === 60) {
+          ctx.fillStyle = hand ? '#ffffff' : '#94a3b8';
+          ctx.font = '700 8px sans-serif';
+          ctx.fillText('C4', x + 1, cssH - 4);
+        }
+      });
+
+      // Draw 36 black keys on top
+      const bKeyW = wKeyW * 0.64;
+      const bKeyH = cssH * 0.62;
+      for (let p = 21; p <= 108; p++) {
+        if (!BLACK_PCS.has(p % 12)) continue;
+        const leftWhiteX = whiteX.get(p - 1);
+        if (leftWhiteX == null) continue;
+        const x = leftWhiteX + wKeyW - bKeyW / 2;
+        const hand = activeKeys.get(p);
+        ctx.fillStyle = hand === 'right' ? '#1d4ed8' : (hand === 'left' ? '#047857' : '#1e293b');
+        ctx.fillRect(x, 0, bKeyW, bKeyH);
+      }
+
+      ctx.restore();
+    }
+
+    function startLiveAnimLoop() {
+      if (liveRafId !== null) return;
+      const step = () => {
+        drawLiveFrame();
+        if (!audioElGlobal.paused && !audioElGlobal.ended) {
+          liveRafId = requestAnimationFrame(step);
+        } else {
+          liveRafId = null;
+        }
+      };
+      liveRafId = requestAnimationFrame(step);
+    }
+
+    audioElGlobal.addEventListener('play', startLiveAnimLoop);
+    audioElGlobal.addEventListener('pause', () => {
+      if (liveRafId !== null) { cancelAnimationFrame(liveRafId); liveRafId = null; }
+      drawLiveFrame();
+    });
+    audioElGlobal.addEventListener('ended', () => {
+      if (liveRafId !== null) { cancelAnimationFrame(liveRafId); liveRafId = null; }
+      drawLiveFrame();
+    });
+    audioElGlobal.addEventListener('timeupdate', drawLiveFrame);
+    audioElGlobal.addEventListener('seeked', drawLiveFrame);
+    audioElGlobal.addEventListener('loadedmetadata', drawLiveFrame);
+
+    document.getElementById('playbackRateSelect').addEventListener('change', (e) => {
+      audioElGlobal.playbackRate = Number(e.target.value || 1);
+    });
+
+    // Click anywhere on the Grand Staff to seek audio directly to that measure & beat
+    scoreCanvas.addEventListener('click', (e) => {
+      if (!activeTimeline) return;
+      const rect = scoreCanvas.getBoundingClientRect();
+      const clickX = e.clientX - rect.left;
+      if (clickX <= CLEF_MARGIN) return;
+      const contentX = liveScrollX + (clickX - CLEF_MARGIN);
+      const targetSec = xToTime(contentX, activeTimeline);
+      audioElGlobal.currentTime = Math.max(0, targetSec);
+      drawLiveFrame();
+    });
+
+    // Horizontal mouse wheel scrolling when inspecting measures
+    scoreCanvas.addEventListener('wheel', (e) => {
+      if (!activeTimeline) return;
+      if (Math.abs(e.deltaX) > 0 || Math.abs(e.deltaY) > 0) {
+        e.preventDefault();
+        document.getElementById('followPlayhead').checked = false;
+        liveScrollX = Math.max(0, liveScrollX + (e.deltaX || e.deltaY));
+        drawLiveFrame();
+      }
+    }, { passive: false });
+
+    window.addEventListener('resize', drawLiveFrame);
 
     loadEnvStatus();
     loadJobList();
