@@ -66,7 +66,21 @@ sheet-convert score --work-dir ./work --key "A minor" --meter "4/4" --quantize 1
 
 # 4. MuseScore 無頭渲染 PDF / PNG 與產出 qa_report.json
 sheet-convert render --work-dir ./work
+
+# 5.（純網頁版 AI 訂閱專用）匯出審查包與固定 Prompt，可直接上傳到 gemini.google.com / chatgpt.com / claude.ai
+sheet-convert export-review --work-dir ./work
 ```
+
+## AI Skill 整合（免額外 API Key，沿用既有個人訂閱）
+
+- **訂閱制 Agent CLI / IDE（Google AI Pro → Gemini CLI / Antigravity、ChatGPT Plus → Codex CLI、Claude Pro → Claude Code）**：
+  ```bash
+  # 一鍵安裝 Skill 至本機支援的 AI Agent 目錄
+  ./scripts/install-skill.sh --target all
+  ```
+  安裝後，直接將音訊或 Synthesia 影片路徑交給 AI 並要求「轉成鋼琴雙手譜」，AI 會依照 [skills/sheet-song-convert/SKILL.md](skills/sheet-song-convert/SKILL.md) 自動完成勘查、影格判讀、定調裁決與視覺校譜修正。
+- **純網頁版訂閱聊天室（Google AI Pro / ChatGPT Plus / Claude Pro 網頁版）**：
+  本機跑完 `sheet-convert run` 後執行 `sheet-convert export-review --work-dir ./output`，將產出的 `review_bundle.zip` 與 `REVIEW_PROMPT.md` 貼到網頁版 AI，即可取得精確的本機修正指令。
 
 ## 完整企劃與路線圖
 
