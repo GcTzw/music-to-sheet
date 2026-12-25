@@ -139,6 +139,12 @@ def extract(
 @click.option("--pickup-beats", type=float, default=None, help="Pickup / anacrusis shift in quarter beats.")
 @click.option("--split-bias", type=float, default=0.0, show_default=True, help="Hand split bias in semitones.")
 @click.option("--filter-video-noise", is_flag=True, default=False)
+@click.option(
+    "--detect-key-changes/--no-key-changes",
+    "detect_modulations",
+    default=None,
+    help="Auto-detect sustained mid-song key modulations (enabled by default unless --key is forced).",
+)
 @click.option("--title", type=str, default="Piano Transcription", show_default=True)
 def score(
     work_dir: Path,
@@ -150,6 +156,7 @@ def score(
     pickup_beats: float | None,
     split_bias: float,
     filter_video_noise: bool,
+    detect_modulations: bool | None,
     title: str,
 ) -> None:
     """Build clean two-hand grand staff MusicXML (no dynamics/pedal/slurs)."""
@@ -163,6 +170,7 @@ def score(
         pickup_beats=pickup_beats,
         split_bias=split_bias,
         filter_video_noise=filter_video_noise,
+        detect_modulations=detect_modulations,
         title=title,
     )
     click.echo(json.dumps({"musicxml_path": str(xml_path), **stats}, ensure_ascii=False, indent=2))
@@ -210,6 +218,12 @@ def render(work_dir: Path, output_dir: Path | None, require_musescore: bool) -> 
 @click.option("--min-note-ms", type=float, default=60.0, show_default=True)
 @click.option("--pickup-beats", type=float, default=None)
 @click.option("--split-bias", type=float, default=0.0, show_default=True)
+@click.option(
+    "--detect-key-changes/--no-key-changes",
+    "detect_modulations",
+    default=None,
+    help="Auto-detect sustained mid-song key modulations.",
+)
 @click.option("--start", "start_sec", type=float, default=None)
 @click.option("--end", "end_sec", type=float, default=None)
 @click.option("--title", type=str, default=None)
@@ -231,6 +245,7 @@ def run(
     min_note_ms: float,
     pickup_beats: float | None,
     split_bias: float,
+    detect_modulations: bool | None,
     start_sec: float | None,
     end_sec: float | None,
     title: str | None,
@@ -254,6 +269,7 @@ def run(
         min_note_ms=min_note_ms,
         pickup_beats=pickup_beats,
         split_bias=split_bias,
+        detect_modulations=detect_modulations,
         start_sec=start_sec,
         end_sec=end_sec,
         title=title,
