@@ -65,6 +65,23 @@ class TestSkillPackageAndInstaller(unittest.TestCase):
             self.assertEqual(proc2.returncode, 0, msg=proc2.stderr)
             self.assertTrue((dest_copy / "sheet-song-convert" / "SKILL.md").is_file())
 
+    def test_one_click_setup_scripts_exist_and_valid(self) -> None:
+        setup_sh = REPO_ROOT / "scripts" / "setup.sh"
+        setup_ps1 = REPO_ROOT / "scripts" / "setup.ps1"
+        self.assertTrue(setup_sh.exists())
+        self.assertTrue(setup_ps1.exists())
+
+        ps1_text = setup_ps1.read_text(encoding="utf-8")
+        self.assertIn("unittest discover", ps1_text)
+        self.assertIn("transkun", ps1_text)
+
+        if sys.platform != "win32":
+            chk = subprocess.run(["bash", "-n", str(setup_sh)], capture_output=True, text=True, check=False)
+            self.assertEqual(chk.returncode, 0, msg=chk.stderr)
+            hlp = subprocess.run(["bash", str(setup_sh), "--help"], capture_output=True, text=True, check=False)
+            self.assertEqual(hlp.returncode, 0, msg=hlp.stderr)
+            self.assertIn("--skip-tests", hlp.stdout)
+
 
 class TestExportReviewBundle(unittest.TestCase):
     def test_export_review_bundle_and_cli(self) -> None:
