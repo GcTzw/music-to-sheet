@@ -145,6 +145,8 @@ def extract(
     default=None,
     help="Auto-detect sustained mid-song key modulations (enabled by default unless --key is forced).",
 )
+@click.option("--max-hand-notes", type=int, default=4, show_default=True, help="Max simultaneous notes per hand.")
+@click.option("--max-hand-span", type=int, default=12, show_default=True, help="Max single-hand chord span in semitones.")
 @click.option("--title", type=str, default="Piano Transcription", show_default=True)
 def score(
     work_dir: Path,
@@ -157,6 +159,8 @@ def score(
     split_bias: float,
     filter_video_noise: bool,
     detect_modulations: bool | None,
+    max_hand_notes: int,
+    max_hand_span: int,
     title: str,
 ) -> None:
     """Build clean two-hand grand staff MusicXML (no dynamics/pedal/slurs)."""
@@ -171,6 +175,8 @@ def score(
         split_bias=split_bias,
         filter_video_noise=filter_video_noise,
         detect_modulations=detect_modulations,
+        max_hand_notes=max_hand_notes,
+        max_hand_span=max_hand_span,
         title=title,
     )
     click.echo(json.dumps({"musicxml_path": str(xml_path), **stats}, ensure_ascii=False, indent=2))

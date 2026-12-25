@@ -273,6 +273,94 @@ def _write_staff_segments(
                     )
 
 
+def _trim_chord_to_limit(notes_at_tick: list[QuantizedNote], max_notes: int, max_span: int) -> list[QuantizedNote]:
+    """Keep a playable subset of simultaneous newly struck notes in one hand."""
+    if not notes_at_tick:
+        return []
+    ordered = sorted(notes_at_tick, key=lambda n: n.pitch)
+    # First constrain span from the top melody note downward (for RH) or bottom upward (for LH)
+    if len(ordered) > 1 and (ordered[-1].pitch - ordered[0].pitch) > max_span:
+        if ordered[0].hand == "right":
+            top_p = ordered[-1].pitch
+            ordered = [n for n in ordered if (top_p - n.pitch) <= max_span]
+        else:
+            bot_p = ordered[0].pitch
+            ordered = [n for n in ordered if (n.pitch - bot_p) <= max_span]
+    if len(ordered) <= max_notes:
+        return ordered
+    # Keep outer voices (lowest + highest) and evenly spaced inner notes up to max_notes
+    if max_notes <= 1:
+        return [ordered[-1] if ordered[0].hand == "right" else ordered[0]]
+    if max_notes == 2:
+        return [ordered[0], ordered[-1]]
+    inner = ordered[1:-1]
+    keep_inner = max_notes - 2
+    step = len(inner) / float(keep_inner)
+    selected_inner = [inner[int(i * step)] for i in range(keep_inner)]
+    return [ordered[0], *selected_inner, ordered[-1]]
+
+
+def _clean_hand_sustain_overlaps(
+    hand_notes: list[QuantizedNote],
+    max_hand_notes: int = 4,
+    max_hand_span: int = 12,
+) -> list[QuantizedNote]:
+    """Release carried-over sustain-pedal tails whenever they would create unplayable chords.
+
+    Ensures every simultaneously sounding chord in one hand respects `max_hand_notes`
+    (default 4) and `max_hand_span` (default 12 semitones / 1 octave), and trims
+    clashing <=2-semitone pedal-smear overlaps when a new chord enters.
+    """
+    if not hand_notes:
+        return []
+
+    by_start: dict[int, list[QuantizedNote]] = {}
+    for n in hand_notes:
+        by_start.setdefault(n.start_tick, []).append(n)
+
+    cleaned: list[QuantizedNote] = []
+    active: list[QuantizedNote] = []
+
+    for cur_tick in sorted(by_start.keys()):
+        new_notes = _trim_chord_to_limit(by_start[cur_tick], max_hand_notes, max_hand_span)
+        new_pitches = {n.pitch for n in new_notes}
+        new_center = sum(n.pitch for n in new_notes) / len(new_notes)
+
+        # Keep only still-ringing carried notes from earlier onsets
+        carried = [n for n in active if n.end_tick > cur_tick]
+
+        # 1. Release carried notes that are re-struck or clash within a whole step of a new chord
+        kept_carried: list[QuantizedNote] = []
+        for c in carried:
+            if c.pitch in new_pitches:
+                c.end_tick = cur_tick
+            elif len(new_notes) >= 2 and any(abs(c.pitch - np) <= 2 for np in new_pitches):
+                c.end_tick = cur_tick
+            else:
+                kept_carried.append(c)
+        carried = kept_carried
+
+        # 2. Release oldest/farthest carried sustain tails until combined chord is physically playable
+        while carried:
+            all_pitches = [c.pitch for c in carried] + [n.pitch for n in new_notes]
+            too_many = len(all_pitches) > max_hand_notes
+            too_wide = (max(all_pitches) - min(all_pitches)) > max_hand_span
+            if not too_many and not too_wide:
+                break
+            # Drop oldest sustain tail first; break ties by distance from the new onset center
+            drop_idx = min(
+                range(len(carried)),
+                key=lambda i: (carried[i].start_tick, -abs(carried[i].pitch - new_center)),
+            )
+            dropped = carried.pop(drop_idx)
+            dropped.end_tick = cur_tick
+
+        cleaned.extend(new_notes)
+        active = carried + new_notes
+
+    return [n for n in cleaned if n.end_tick > n.start_tick]
+
+
 def build_grand_staff_musicxml(
     notes: list[NoteEvent],
     beat_grid: BeatGrid,
@@ -284,6 +372,8 @@ def build_grand_staff_musicxml(
     pickup_beats: float = 0.0,
     split_bias: float = 0.0,
     detect_modulations: bool = True,
+    max_hand_notes: int = 4,
+    max_hand_span: int = 12,
 ) -> tuple[Path, dict[str, Any]]:
     """Generate a clean two-hand grand staff MusicXML 4.0 file and return stats."""
     from .key_analysis import (
@@ -307,8 +397,17 @@ def build_grand_staff_musicxml(
         pickup_beats=pickup_beats,
     )
 
-    rh_notes = [q for q in qnotes if q.hand == "right"]
-    lh_notes = [q for q in qnotes if q.hand == "left"]
+    rh_notes = _clean_hand_sustain_overlaps(
+        [q for q in qnotes if q.hand == "right"],
+        max_hand_notes=max_hand_notes,
+        max_hand_span=max_hand_span,
+    )
+    lh_notes = _clean_hand_sustain_overlaps(
+        [q for q in qnotes if q.hand == "left"],
+        max_hand_notes=max_hand_notes,
+        max_hand_span=max_hand_span,
+    )
+    qnotes = sorted(rh_notes + lh_notes, key=lambda q: (q.start_tick, q.pitch))
 
     max_tick = max((q.end_tick for q in qnotes), default=measure_ticks)
     num_measures = max(1, (max_tick + measure_ticks - 1) // measure_ticks)
@@ -350,6 +449,7 @@ def build_grand_staff_musicxml(
     ET.SubElement(score_inst, "instrument-name").text = "Piano"
 
     part_el = ET.SubElement(root, "part", {"id": "P1"})
+    wide_spans = 0
 
     for m_idx in range(num_measures):
         bar_num = m_idx + 1
@@ -402,6 +502,9 @@ def build_grand_staff_musicxml(
 
         # Staff 1 (Right Hand, Voice 1)
         rh_segments = _build_staff_measure_events(rh_notes, bar_start, bar_end)
+        for _s0, _s1, chord in rh_segments:
+            if len(chord) > 1 and (chord[-1][0] - chord[0][0]) > 14:
+                wide_spans += 1
         _write_staff_segments(measure_el, rh_segments, voice=1, staff=1, tonic=active_seg.tonic, mode=active_seg.mode)
 
         # Backup to bar start for Staff 2 (Left Hand, Voice 2)
@@ -409,6 +512,9 @@ def build_grand_staff_musicxml(
         ET.SubElement(backup_el, "duration").text = str(measure_ticks)
 
         lh_segments = _build_staff_measure_events(lh_notes, bar_start, bar_end)
+        for _s0, _s1, chord in lh_segments:
+            if len(chord) > 1 and (chord[-1][0] - chord[0][0]) > 14:
+                wide_spans += 1
         _write_staff_segments(measure_el, lh_segments, voice=2, staff=2, tonic=active_seg.tonic, mode=active_seg.mode)
 
     # Pretty-indent and write XML with DOCTYPE
@@ -431,15 +537,6 @@ def build_grand_staff_musicxml(
         if (q.hand == "right" and (q.pitch < 55 or q.pitch > 88))
         or (q.hand == "left" and (q.pitch < 33 or q.pitch > 67))
     )
-    # Count wide simultaneous chord spans (> 14 semitones) in a single hand
-    wide_spans = 0
-    for hand_list in (rh_notes, lh_notes):
-        by_start: dict[int, list[int]] = {}
-        for q in hand_list:
-            by_start.setdefault(q.start_tick, []).append(q.pitch)
-        for ps in by_start.values():
-            if len(ps) > 1 and (max(ps) - min(ps)) > 14:
-                wide_spans += 1
 
     # Estimate accidental density relative to each note's active measure key signature
     accidentals = 0

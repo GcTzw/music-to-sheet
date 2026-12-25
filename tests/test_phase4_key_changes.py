@@ -108,6 +108,49 @@ class TestPhase4KeyChanges(unittest.TestCase):
             self.assertEqual(len(stats2["key_changes"]), 1)
             self.assertGreater(stats2["accidental_density"], 0.12)
 
+    def test_sustain_pedal_6_note_overlap_is_trimmed_to_playable_chord(self) -> None:
+        # Simulate sustain pedal holding beat-1 triad [Ab3, C4, Eb4] while beat-2 plays [Ab4, C5, Eb5]
+        # Without sustain-tail release, beat 2 would stack into an unplayable 6-note, 19-semitone chord!
+        notes = [
+            NoteEvent(60, 0.0, 1.9),  # C4 (held by pedal)
+            NoteEvent(63, 0.0, 1.9),  # Eb4 (held by pedal)
+            NoteEvent(68, 0.0, 1.9),  # Ab4 (held by pedal)
+            NoteEvent(72, 0.5, 1.9),  # C5 (new beat-2 triad)
+            NoteEvent(75, 0.5, 1.9),  # Eb5
+            NoteEvent(80, 0.5, 1.9),  # Ab5
+        ]
+        for n in notes:
+            n.hand = "right"
+        beat_grid = BeatGrid(beats=[0.0, 0.5, 1.0, 1.5, 2.0], downbeats=[0.0, 2.0], bpm=120.0, meter="4/4")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            xml_path = Path(tmp) / "playable.musicxml"
+            _path, stats = build_grand_staff_musicxml(
+                notes=notes,
+                beat_grid=beat_grid,
+                key_spec="Ab major",
+                output_path=xml_path,
+                quantize=8,
+                detect_modulations=False,
+                max_hand_notes=4,
+                max_hand_span=12,
+            )
+            self.assertEqual(stats["wide_span_chords"], 0)
+            # Count max simultaneous chord size in MusicXML staff 1
+            root = ET.parse(xml_path).getroot()
+            max_chord_size = 0
+            cur_chord = 0
+            for note_el in root.findall(".//measure/note"):
+                if note_el.findtext("staff") != "1" or note_el.find("rest") is not None:
+                    cur_chord = 0
+                    continue
+                if note_el.find("chord") is not None:
+                    cur_chord += 1
+                else:
+                    cur_chord = 1
+                max_chord_size = max(max_chord_size, cur_chord)
+            self.assertLessEqual(max_chord_size, 4)
+
 
 if __name__ == "__main__":
     unittest.main()

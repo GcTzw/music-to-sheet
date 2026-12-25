@@ -214,6 +214,8 @@ def run_score(
     split_bias: float = 0.0,
     filter_video_noise: bool = False,
     detect_modulations: bool | None = None,
+    max_hand_notes: int = 4,
+    max_hand_span: int = 12,
     title: str = "Piano Transcription",
 ) -> tuple[Path, dict[str, Any]]:
     """Build clean two-hand grand staff MusicXML from extracted MIDI + optional video priors."""
@@ -268,6 +270,8 @@ def run_score(
         pickup_beats=resolved_pickup,
         split_bias=split_bias,
         detect_modulations=should_detect_mod,
+        max_hand_notes=max_hand_notes,
+        max_hand_span=max_hand_span,
     )
     save_json(stats, work_dir / "score_stats.json")
     return xml_path, stats
