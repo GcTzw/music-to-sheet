@@ -16,6 +16,8 @@ from ..scoring.musicxml_builder import FORBIDDEN_MUSICXML_TAGS
 
 def _run_musescore_export(mscore_bin: str, input_xml: Path, output_file: Path) -> tuple[bool, str]:
     """Run MuseScore CLI headlessly to export a MusicXML file to PDF or PNG."""
+    input_xml = input_xml.resolve()
+    output_file = output_file.resolve()
     env = os.environ.copy()
     xvfb = shutil.which("xvfb-run")
     if xvfb and not env.get("DISPLAY"):
@@ -24,7 +26,7 @@ def _run_musescore_export(mscore_bin: str, input_xml: Path, output_file: Path) -
         env.setdefault("QT_QPA_PLATFORM", "offscreen")
         cmd = [mscore_bin, "-o", str(output_file), str(input_xml)]
 
-    proc = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
+    proc = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=180, check=False)
     return proc.returncode == 0, (proc.stderr or proc.stdout).strip()
 
 

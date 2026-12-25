@@ -15,7 +15,8 @@ dependencies = [
 
 [project.optional-dependencies]
 gpu = [
-    "torch>=2.1",
+    # >=2.6.0 fixes CVE-2025-32434 (torch.load weights_only RCE); >=2.10.0 recommended
+    "torch>=2.6.0",
     "transkun>=2.0",
     "beat-this",
 ]
@@ -23,7 +24,10 @@ cpu-fast = [
     "basic-pitch>=0.3",
 ]
 video = [
-    "opencv-python-headless>=4.9",
+    # >=13.0.0 fixes CVE-2026-112900 & CVE-2026-96639
+    "Pillow>=13.0.0",
+    # >=4.12.0 fixes CVE-2025-53644 (OpenJPEG buffer overflow)
+    "opencv-python-headless>=4.12.0",
 ]
 dev = [
     "pytest>=8.0",

@@ -66,6 +66,7 @@ def extract_audio_wav(
 ) -> Path | None:
     """Convert any audio/video file to standardized mono 16-bit PCM WAV."""
     input_path = input_path.resolve()
+    output_wav = output_wav.resolve()
     output_wav.parent.mkdir(parents=True, exist_ok=True)
 
     ffmpeg = shutil.which("ffmpeg")
@@ -90,7 +91,7 @@ def extract_audio_wav(
             "pcm_s16le",
             str(output_wav),
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600, check=False)
         if proc.returncode == 0 and output_wav.exists() and output_wav.stat().st_size > 44:
             return output_wav
         if allow_missing_audio:

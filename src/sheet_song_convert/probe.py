@@ -80,6 +80,7 @@ def _probe_with_ffprobe(input_path: Path) -> dict[str, Any] | None:
     ffprobe = shutil.which("ffprobe")
     if not ffprobe:
         return None
+    resolved = input_path.resolve()
     cmd = [
         ffprobe,
         "-v",
@@ -88,9 +89,9 @@ def _probe_with_ffprobe(input_path: Path) -> dict[str, Any] | None:
         "json",
         "-show_format",
         "-show_streams",
-        str(input_path),
+        str(resolved),
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60, check=False)
     if proc.returncode != 0 or not proc.stdout.strip():
         return None
     try:
@@ -105,6 +106,8 @@ def _sample_video_frames(
     duration_sec: float | None,
     num_frames: int = 4,
 ) -> list[str]:
+    input_resolved = input_path.resolve()
+    frames_dir = frames_dir.resolve()
     frames_dir.mkdir(parents=True, exist_ok=True)
     dur = duration_sec if duration_sec and duration_sec > 1.0 else 10.0
     timestamps = [dur * frac for frac in (0.15, 0.38, 0.62, 0.82)][:num_frames]
@@ -113,21 +116,21 @@ def _sample_video_frames(
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg:
         for idx, ts in enumerate(timestamps, start=1):
-            out_png = frames_dir / f"frame_{idx:02d}.png"
+            out_png = (frames_dir / f"frame_{idx:02d}.png").resolve()
             cmd = [
                 ffmpeg,
                 "-y",
                 "-ss",
                 f"{ts:.2f}",
                 "-i",
-                str(input_path),
+                str(input_resolved),
                 "-frames:v",
                 "1",
                 "-q:v",
                 "2",
                 str(out_png),
             ]
-            proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60, check=False)
             if proc.returncode == 0 and out_png.exists():
                 sampled.append(str(out_png))
         return sampled
@@ -135,19 +138,23 @@ def _sample_video_frames(
     if importlib.util.find_spec("av") is not None:
         import av
 
-        container = av.open(str(input_path))
+        container = av.open(str(input_resolved))
         try:
             if not container.streams.video:
                 return []
             stream = container.streams.video[0]
-            all_frames = list(container.decode(video=0))
-            if not all_frames:
-                return []
-            for idx, frac in enumerate((0.15, 0.38, 0.62, 0.82)[:num_frames], start=1):
-                f_idx = min(len(all_frames) - 1, int(len(all_frames) * frac))
-                out_png = frames_dir / f"frame_{idx:02d}.png"
-                all_frames[f_idx].to_image().convert("RGB").save(out_png)
-                sampled.append(str(out_png))
+            for idx, ts in enumerate(timestamps, start=1):
+                out_png = (frames_dir / f"frame_{idx:02d}.png").resolve()
+                try:
+                    # Seek directly to target timestamp to avoid loading all frames into RAM (CWE-400)
+                    target_pts = int(ts * av.time_base)
+                    container.seek(target_pts, any_frame=False, backward=True)
+                    for frame in container.decode(stream):
+                        frame.to_image().convert("RGB").save(out_png)
+                        sampled.append(str(out_png))
+                        break
+                except Exception:
+                    continue
         finally:
             container.close()
     return sampled

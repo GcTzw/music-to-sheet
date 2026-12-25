@@ -23,6 +23,8 @@ class TranskunTranscriber(BaseTranscriber):
         )
 
     def transcribe(self, wav_path: Path, output_midi: Path, device: str = "auto") -> TranscribeResult:
+        wav_path = wav_path.resolve()
+        output_midi = output_midi.resolve()
         output_midi.parent.mkdir(parents=True, exist_ok=True)
         resolved_device = "cuda" if device == "cuda" else "cpu"
 
@@ -40,7 +42,7 @@ class TranskunTranscriber(BaseTranscriber):
                 resolved_device,
             ]
 
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1800, check=False)
         if proc.returncode != 0 or not output_midi.exists():
             raise RuntimeError(
                 f"Transkun transcription failed (device={resolved_device}): "

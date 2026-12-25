@@ -14,14 +14,17 @@ from .models import NoteEvent
 
 
 def _read_vlq(data: bytes, offset: int) -> tuple[int, int]:
+    """Read a MIDI Variable-Length Quantity (1..4 bytes) with strict bounds checking."""
     value = 0
-    while True:
+    for _ in range(4):
+        if offset >= len(data):
+            raise ValueError("Truncated MIDI variable-length quantity")
         byte = data[offset]
         offset += 1
         value = (value << 7) | (byte & 0x7F)
         if not (byte & 0x80):
-            break
-    return value, offset
+            return value, offset
+    raise ValueError("Malformed MIDI variable-length quantity exceeds 4 bytes")
 
 
 def _write_vlq(value: int) -> bytes:
