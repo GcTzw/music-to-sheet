@@ -230,6 +230,8 @@ def render(work_dir: Path, output_dir: Path | None, require_musescore: bool) -> 
     default=None,
     help="Auto-detect sustained mid-song key modulations.",
 )
+@click.option("--max-hand-notes", type=int, default=4, show_default=True, help="Max simultaneous notes per hand.")
+@click.option("--max-hand-span", type=int, default=12, show_default=True, help="Max single-hand chord span in semitones.")
 @click.option("--start", "start_sec", type=float, default=None)
 @click.option("--end", "end_sec", type=float, default=None)
 @click.option("--title", type=str, default=None)
@@ -252,6 +254,8 @@ def run(
     pickup_beats: float | None,
     split_bias: float,
     detect_modulations: bool | None,
+    max_hand_notes: int,
+    max_hand_span: int,
     start_sec: float | None,
     end_sec: float | None,
     title: str | None,
@@ -276,6 +280,8 @@ def run(
         pickup_beats=pickup_beats,
         split_bias=split_bias,
         detect_modulations=detect_modulations,
+        max_hand_notes=max_hand_notes,
+        max_hand_span=max_hand_span,
         start_sec=start_sec,
         end_sec=end_sec,
         title=title,
@@ -298,6 +304,18 @@ def export_review(work_dir: Path, output_dir: Path | None, max_pages: int, no_zi
         create_zip=not no_zip,
     )
     click.echo(json.dumps(asdict(res), ensure_ascii=False, indent=2))
+
+
+@main.command()
+@click.option("--host", type=str, default="127.0.0.1", show_default=True, help="Host interface to bind.")
+@click.option("--port", type=int, default=8765, show_default=True, help="Port number to serve the Web GUI.")
+@click.option("--work-dir", type=click.Path(path_type=Path), default=Path("gui_jobs"), show_default=True, help="Directory for GUI job outputs.")
+@click.option("--no-browser", is_flag=True, default=False, help="Do not automatically open the browser.")
+def ui(host: str, port: int, work_dir: Path, no_browser: bool) -> None:
+    """Launch the built-in local Web GUI for non-technical users."""
+    from .web import run_server
+
+    run_server(host=host, port=port, work_root=work_dir, open_browser=not no_browser)
 
 
 if __name__ == "__main__":

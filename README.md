@@ -20,7 +20,7 @@
 
 ## 一鍵安裝與自動測試（最推薦）
 
-下載專案後，直接執行對應平台的一鍵腳本（會自動安裝系統工具、建立 Python 3.12 虛擬環境、偵測 GPU／避開常見相依坑、並跑完 22 項測試與硬體健檢）：
+下載專案後，直接執行對應平台的一鍵腳本（會自動安裝系統工具、建立 Python 3.12 虛擬環境、偵測 GPU／避開常見相依坑、並跑完完整測試與硬體健檢）：
 
 - **macOS / Linux**：
   ```bash
@@ -34,6 +34,24 @@
   cd music-to-sheet
   powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1
   ```
+
+---
+
+## 圖形化介面（GUI，適合非工程背景使用者）
+
+完成安裝後，**完全不需輸入指令或使用 AI**，直接雙擊專案根目錄的啟動檔即可在瀏覽器開啟本地轉譜工作台：
+
+- **Windows**：雙擊 [`start_gui.bat`](start_gui.bat)
+- **macOS**：雙擊 [`start_gui.command`](start_gui.command)（首次開啟若 macOS 提示安全性確認，右鍵 →「打開」即可）
+- **或用指令啟動**：`sheet-convert ui`（預設開啟 `http://127.0.0.1:8765`）
+
+**GUI 支援功能**：
+- 拖曳上傳音訊（MP3 / WAV / FLAC / M4A）、Synthesia 影片（MP4 / MOV）或 MIDI。
+- 即時顯示環境健檢（GPU/CPU、FFmpeg、MuseScore、Transkun）與轉譜進度條。
+- 直接翻頁預覽每頁樂譜 PNG（支援點擊放大）並一鍵下載 **PDF / MusicXML / MIDI**。
+- **免重跑 AI 秒速微調排版**：調整最小拍值（8 分／16 分）、強制調性、開關曲中轉調、單手最多音數／跨度，1–2 秒立即重新出譜。
+
+> **維護與發佈規範**：每次版本更新前，請依 [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md) 逐項確認安裝程式、GUI 設定、單元測試與 `README.md` 同步更新。
 
 ---
 

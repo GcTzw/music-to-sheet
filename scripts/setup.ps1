@@ -128,6 +128,9 @@ if (-not $SkipTests) {
 }
 
 Write-Host ""
-Write-Host "Setup complete! To convert a song, run:" -ForegroundColor Green
+Write-Host "Setup complete! Launch the Web GUI (double-click start_gui.bat or run):" -ForegroundColor Green
+Write-Host "  .\start_gui.bat"
+Write-Host ""
+Write-Host "Or convert via CLI:" -ForegroundColor Green
 Write-Host "  .\.venv\Scripts\Activate.ps1"
 Write-Host "  sheet-convert run `"C:\path\to\piano.mp3`" -o .\output --quantize 8 --require-musescore"

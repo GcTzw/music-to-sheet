@@ -35,6 +35,7 @@ htmlcov/
 # Work directories & media outputs
 work/
 outputs/
+gui_jobs/
 *.wav
 *.mp3
 *.flac
