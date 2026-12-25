@@ -54,10 +54,18 @@ class TranskunTranscriber(BaseTranscriber):
                 raise RuntimeError("Transkun is not installed in this environment.")
             cmd = [exe, str(wav_path), str(output_midi), "--device", resolved_device]
 
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=1800, check=False)
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=1800,
+            check=False,
+        )
         if proc.returncode != 0 or not output_midi.exists():
             raise RuntimeError(
                 f"Transkun transcription failed (device={resolved_device}): "
-                f"{proc.stderr.strip() or proc.stdout.strip()}"
+                f"{(proc.stderr or proc.stdout or '').strip()}"
             )
         return TranscribeResult(midi_path=output_midi, engine_name=self.name, device=resolved_device)

@@ -91,12 +91,20 @@ def extract_audio_wav(
             "pcm_s16le",
             str(output_wav),
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600, check=False)
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=600,
+            check=False,
+        )
         if proc.returncode == 0 and output_wav.exists() and output_wav.stat().st_size > 44:
             return output_wav
         if allow_missing_audio:
             return None
-        raise RuntimeError(f"ffmpeg audio extraction failed: {proc.stderr.strip()}")
+        raise RuntimeError(f"ffmpeg audio extraction failed: {(proc.stderr or '').strip()}")
 
     if input_path.suffix.lower() == ".wav" and start_sec is None and end_sec is None:
         shutil.copy2(input_path, output_wav)
