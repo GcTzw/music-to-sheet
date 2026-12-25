@@ -150,6 +150,13 @@ def extract(
 )
 @click.option("--max-hand-notes", type=int, default=4, show_default=True, help="Max simultaneous notes per hand.")
 @click.option("--max-hand-span", type=int, default=12, show_default=True, help="Max single-hand chord span in semitones.")
+@click.option(
+    "--grid-mode",
+    type=click.Choice(["fixed", "follow"], case_sensitive=False),
+    default="fixed",
+    show_default=True,
+    help="Beat grid mode: 'fixed' (steady grid) or 'follow' (rubato local tempo tracking).",
+)
 @click.option("--title", type=str, default="Piano Transcription", show_default=True)
 def score(
     work_dir: Path,
@@ -164,6 +171,7 @@ def score(
     detect_modulations: bool | None,
     max_hand_notes: int,
     max_hand_span: int,
+    grid_mode: str,
     title: str,
 ) -> None:
     """Build clean two-hand grand staff MusicXML (no dynamics/pedal/slurs)."""
@@ -180,6 +188,7 @@ def score(
         detect_modulations=detect_modulations,
         max_hand_notes=max_hand_notes,
         max_hand_span=max_hand_span,
+        grid_mode=grid_mode,
         title=title,
     )
     click.echo(json.dumps({"musicxml_path": str(xml_path), **stats}, ensure_ascii=False, indent=2))
@@ -235,6 +244,13 @@ def render(work_dir: Path, output_dir: Path | None, require_musescore: bool) -> 
 )
 @click.option("--max-hand-notes", type=int, default=4, show_default=True, help="Max simultaneous notes per hand.")
 @click.option("--max-hand-span", type=int, default=12, show_default=True, help="Max single-hand chord span in semitones.")
+@click.option(
+    "--grid-mode",
+    type=click.Choice(["fixed", "follow"], case_sensitive=False),
+    default="fixed",
+    show_default=True,
+    help="Beat grid mode: 'fixed' (steady grid) or 'follow' (rubato local tempo tracking).",
+)
 @click.option("--start", "start_sec", type=str, default=None, help="Optional trim start (seconds or MM:SS).")
 @click.option("--end", "end_sec", type=str, default=None, help="Optional trim end (seconds or MM:SS).")
 @click.option("--cookies-from-browser", type=str, default=None, help="Browser name for YouTube cookies (e.g. chrome, edge).")
@@ -260,6 +276,7 @@ def run(
     detect_modulations: bool | None,
     max_hand_notes: int,
     max_hand_span: int,
+    grid_mode: str,
     start_sec: str | None,
     end_sec: str | None,
     cookies_from_browser: str | None,
@@ -287,6 +304,7 @@ def run(
         detect_modulations=detect_modulations,
         max_hand_notes=max_hand_notes,
         max_hand_span=max_hand_span,
+        grid_mode=grid_mode,
         start_sec=start_sec,
         end_sec=end_sec,
         cookies_from_browser=cookies_from_browser,

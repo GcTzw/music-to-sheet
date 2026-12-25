@@ -245,6 +245,7 @@ def run_score(
     detect_modulations: bool | None = None,
     max_hand_notes: int = 4,
     max_hand_span: int = 12,
+    grid_mode: str = "fixed",
     title: str = "Piano Transcription",
 ) -> tuple[Path, dict[str, Any]]:
     """Build clean two-hand grand staff MusicXML from extracted MIDI + optional video priors."""
@@ -301,6 +302,7 @@ def run_score(
         detect_modulations=should_detect_mod,
         max_hand_notes=max_hand_notes,
         max_hand_span=max_hand_span,
+        grid_mode=grid_mode,
     )
     save_json(stats, work_dir / "score_stats.json")
     return xml_path, stats
@@ -371,6 +373,7 @@ def run_full_pipeline(
     detect_modulations: bool | None = None,
     max_hand_notes: int = 4,
     max_hand_span: int = 12,
+    grid_mode: str = "fixed",
     start_sec: float | str | None = None,
     end_sec: float | str | None = None,
     cookies_from_browser: str | None = None,
@@ -417,6 +420,7 @@ def run_full_pipeline(
         detect_modulations=detect_modulations,
         max_hand_notes=max_hand_notes,
         max_hand_span=max_hand_span,
+        grid_mode=grid_mode,
         title=title or resolved_input.stem,
     )
     return run_render(work_dir=output_dir, output_dir=output_dir, require_musescore=require_musescore)
