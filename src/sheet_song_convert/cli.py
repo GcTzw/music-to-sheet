@@ -9,14 +9,14 @@ from pathlib import Path
 import click
 
 from . import __version__
-from .pipeline import run_extract, run_full_pipeline, run_render, run_score
+from .pipeline import run_extract, run_full_pipeline, run_render, run_score, run_synthesia
 from .probe import probe_media
 
 
 @click.group()
 @click.version_option(__version__, prog_name="sheet-convert")
 def main() -> None:
-    """Convert solo piano audio/video into clean two-hand grand staff sheet music."""
+    """Convert solo piano audio/video and Synthesia videos into clean two-hand grand staff sheet music."""
 
 
 @main.command()
@@ -27,6 +27,45 @@ def probe(input_path: Path, work_dir: Path, sample_frames: int) -> None:
     """Inspect input media, detect GPU/CPU tools, and sample video frames."""
     res = probe_media(input_path=input_path, work_dir=work_dir, sample_frames=sample_frames)
     click.echo(json.dumps(asdict(res), ensure_ascii=False, indent=2))
+
+
+@main.command()
+@click.argument("video_path", type=click.Path(exists=True, path_type=Path))
+@click.option("--work-dir", type=click.Path(path_type=Path), default=Path("work"), show_default=True)
+@click.option(
+    "--keyboard-roi",
+    type=str,
+    default=None,
+    help="Optional manual keyboard ROI 'y_top,y_bottom,x_left,x_right'.",
+)
+@click.option("--left-color", type=str, default=None, help="Left-hand color name (e.g. 'blue') or hue 0-360.")
+@click.option("--right-color", type=str, default=None, help="Right-hand color name (e.g. 'green') or hue 0-360.")
+@click.option("--start", "start_sec", type=float, default=None)
+@click.option("--end", "end_sec", type=float, default=None)
+@click.option("--max-fps", type=float, default=30.0, show_default=True)
+def synthesia(
+    video_path: Path,
+    work_dir: Path,
+    keyboard_roi: str | None,
+    left_color: str | None,
+    right_color: str | None,
+    start_sec: float | None,
+    end_sec: float | None,
+    max_fps: float,
+) -> None:
+    """Detect 88-key keyboard, render keyboard_debug.png, and track colored falling notes."""
+    res = run_synthesia(
+        video_path=video_path,
+        work_dir=work_dir,
+        keyboard_roi=keyboard_roi,
+        left_color=left_color,
+        right_color=right_color,
+        start_sec=start_sec,
+        end_sec=end_sec,
+        max_fps=max_fps,
+    )
+    summary = {k: v for k, v in asdict(res).items() if k != "events"}
+    click.echo(json.dumps(summary, ensure_ascii=False, indent=2))
 
 
 @main.command()
@@ -45,6 +84,16 @@ def probe(input_path: Path, work_dir: Path, sample_frames: int) -> None:
     show_default=True,
 )
 @click.option("--device", type=click.Choice(["auto", "cuda", "mps", "cpu"]), default="auto", show_default=True)
+@click.option(
+    "--video-mode",
+    type=click.Choice(["auto", "audio-only", "synthesia"], case_sensitive=False),
+    default="auto",
+    show_default=True,
+)
+@click.option("--keyboard-roi", type=str, default=None)
+@click.option("--left-color", type=str, default=None)
+@click.option("--right-color", type=str, default=None)
+@click.option("--filter-video-noise", is_flag=True, default=False, help="Drop audio notes not seen on Synthesia keys.")
 @click.option("--start", "start_sec", type=float, default=None, help="Optional trim start (seconds).")
 @click.option("--end", "end_sec", type=float, default=None, help="Optional trim end (seconds).")
 def extract(
@@ -53,16 +102,26 @@ def extract(
     engine: str,
     profile: str,
     device: str,
+    video_mode: str,
+    keyboard_roi: str | None,
+    left_color: str | None,
+    right_color: str | None,
+    filter_video_noise: bool,
     start_sec: float | None,
     end_sec: float | None,
 ) -> None:
-    """Extract audio, transcribe to performance MIDI, and analyze key/tempo."""
+    """Extract audio (and optional Synthesia hand priors), transcribe to MIDI, and analyze key/tempo."""
     res = run_extract(
         input_path=input_path,
         work_dir=work_dir,
         engine=engine,
         profile=profile,
         device=device,
+        video_mode=video_mode,
+        keyboard_roi=keyboard_roi,
+        left_color=left_color,
+        right_color=right_color,
+        filter_video_noise=filter_video_noise,
         start_sec=start_sec,
         end_sec=end_sec,
     )
@@ -78,6 +137,7 @@ def extract(
 @click.option("--min-note-ms", type=float, default=60.0, show_default=True)
 @click.option("--pickup-beats", type=float, default=None, help="Pickup / anacrusis shift in quarter beats.")
 @click.option("--split-bias", type=float, default=0.0, show_default=True, help="Hand split bias in semitones.")
+@click.option("--filter-video-noise", is_flag=True, default=False)
 @click.option("--title", type=str, default="Piano Transcription", show_default=True)
 def score(
     work_dir: Path,
@@ -88,6 +148,7 @@ def score(
     min_note_ms: float,
     pickup_beats: float | None,
     split_bias: float,
+    filter_video_noise: bool,
     title: str,
 ) -> None:
     """Build clean two-hand grand staff MusicXML (no dynamics/pedal/slurs)."""
@@ -100,6 +161,7 @@ def score(
         min_note_ms=min_note_ms,
         pickup_beats=pickup_beats,
         split_bias=split_bias,
+        filter_video_noise=filter_video_noise,
         title=title,
     )
     click.echo(json.dumps({"musicxml_path": str(xml_path), **stats}, ensure_ascii=False, indent=2))
@@ -131,6 +193,16 @@ def render(work_dir: Path, output_dir: Path | None, require_musescore: bool) -> 
     show_default=True,
 )
 @click.option("--device", type=click.Choice(["auto", "cuda", "mps", "cpu"]), default="auto", show_default=True)
+@click.option(
+    "--video-mode",
+    type=click.Choice(["auto", "audio-only", "synthesia"], case_sensitive=False),
+    default="auto",
+    show_default=True,
+)
+@click.option("--keyboard-roi", type=str, default=None)
+@click.option("--left-color", type=str, default=None)
+@click.option("--right-color", type=str, default=None)
+@click.option("--filter-video-noise", is_flag=True, default=False)
 @click.option("--key", "key_override", type=str, default=None)
 @click.option("--meter", "meter_override", type=str, default=None)
 @click.option("--quantize", type=click.Choice(["4", "8", "16"]), default="16", show_default=True)
@@ -147,6 +219,11 @@ def run(
     engine: str,
     profile: str,
     device: str,
+    video_mode: str,
+    keyboard_roi: str | None,
+    left_color: str | None,
+    right_color: str | None,
+    filter_video_noise: bool,
     key_override: str | None,
     meter_override: str | None,
     quantize: str,
@@ -165,6 +242,11 @@ def run(
         engine=engine,
         profile=profile,
         device=device,
+        video_mode=video_mode,
+        keyboard_roi=keyboard_roi,
+        left_color=left_color,
+        right_color=right_color,
+        filter_video_noise=filter_video_noise,
         key_override=key_override,
         meter_override=meter_override,
         quantize=int(quantize),
