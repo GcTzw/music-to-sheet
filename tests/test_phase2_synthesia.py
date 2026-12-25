@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
 
-import av
 from click.testing import CliRunner
 from PIL import Image, ImageDraw
 
@@ -74,30 +74,52 @@ def _write_synthesia_mp4(
     width: int = 640,
     height: int = 360,
 ) -> Path:
-    """Encode a silent Synthesia MP4 test video using PyAV."""
+    """Encode a silent Synthesia MP4 test video using OpenCV (`cv2`) or PyAV (`av`)."""
     kb_y0 = int(height * 0.78)
     kb_y1 = height - 1
     mp4_path.parent.mkdir(parents=True, exist_ok=True)
-
-    container = av.open(str(mp4_path), mode="w")
-    stream = container.add_stream("mpeg4", rate=fps)
-    stream.width = width
-    stream.height = height
-    stream.pix_fmt = "yuv420p"
-
     total_frames = int(round(duration_sec * fps))
-    for idx in range(total_frames):
-        t = idx / float(fps)
-        active = [(p, col) for p, s, e, col in events if s <= t < e]
-        pil_img = _draw_synthesia_frame(width, height, kb_y0, kb_y1, active)
-        frame = av.VideoFrame.from_image(pil_img)
-        for packet in stream.encode(frame):
-            container.mux(packet)
 
-    for packet in stream.encode():
-        container.mux(packet)
-    container.close()
-    return mp4_path
+    if importlib.util.find_spec("cv2") is not None:
+        import cv2
+        import numpy as np
+
+        fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+        writer = cv2.VideoWriter(str(mp4_path), fourcc, float(fps), (width, height))
+        try:
+            for idx in range(total_frames):
+                t = idx / float(fps)
+                active = [(p, col) for p, s, e, col in events if s <= t < e]
+                pil_img = _draw_synthesia_frame(width, height, kb_y0, kb_y1, active)
+                bgr = cv2.cvtColor(np.array(pil_img), cv2.COLOR_RGB2BGR)
+                writer.write(bgr)
+        finally:
+            writer.release()
+        return mp4_path
+
+    if importlib.util.find_spec("av") is not None:
+        import av
+
+        container = av.open(str(mp4_path), mode="w")
+        stream = container.add_stream("mpeg4", rate=fps)
+        stream.width = width
+        stream.height = height
+        stream.pix_fmt = "yuv420p"
+
+        for idx in range(total_frames):
+            t = idx / float(fps)
+            active = [(p, col) for p, s, e, col in events if s <= t < e]
+            pil_img = _draw_synthesia_frame(width, height, kb_y0, kb_y1, active)
+            frame = av.VideoFrame.from_image(pil_img)
+            for packet in stream.encode(frame):
+                container.mux(packet)
+
+        for packet in stream.encode():
+            container.mux(packet)
+        container.close()
+        return mp4_path
+
+    raise RuntimeError("Either opencv-python-headless (`cv2`) or PyAV (`av`) is required to run MP4 tests.")
 
 
 class TestKeyboardDetection(unittest.TestCase):
