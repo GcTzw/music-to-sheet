@@ -6,51 +6,134 @@
 
 - **雙層架構（獨立 CLI + AI Skill）**：
   - **獨立執行**：離線 0 費用，單一指令 `sheet-convert run <input> -o <out>` 即可完成轉譜與 MuseScore 排版渲染。
-  - **AI Skill 整合（免額外 API Key）**：內建標準 `SKILL.md`，相容使用者既有的 **Google AI Pro**（Gemini CLI / Antigravity）、**ChatGPT Plus**（Codex CLI）、**Claude Pro**（Claude Code）訂閱，由 AI 執行影格判讀、關係大小調裁決與樂譜視覺自我校對。
+  - **AI Skill 整合（免額外 API Key）**：內建標準 `SKILL.md`，相容使用者既有的 **Google AI Pro**（Gemini CLI / Antigravity）、**ChatGPT Plus**（Codex CLI）、**Claude Pro**（Claude Code）訂閱，並提供純網頁版審查包匯出（`export-review`）。
 - **符合鋼琴讀譜規格**：
-  - 標準雙手大譜表（右手高音譜號 Treble Clef + 左手低音譜號 Bass Clef）。
-  - 自動判定 24 個大小調，寫入正確調號並於譜首明確標示大／小調文字（例如 `Key: A minor`）。
+  - 標準雙手大譜表（右手高音譜號 Treble Clef + 左手低音譜號 Bass Clef），以動態規劃（DP）雙手分軌避免跨譜表亂跳。
+  - 自動判定 24 個大小調與**曲中自動轉調（Key Change）**，於譜首及轉調小節寫入正確調號與大／小調標示（如 `Key: D Major`、`Key: Ab Major`）。
+  - 自動截斷延音踏板殘響並限制單手可彈奏上限（預設每手最多 4 音、跨度 ≤ 八度）。
   - 自動清除不需要的記號：**無**大小聲記號、**無**踏板記號、**無**圓滑連音線（保留正確節奏所需的延音線 `Tie`）。
 - **GPU 優先，保留純 CPU 路徑**：
-  - GPU 預設使用 `Transkun`（SOTA 鋼琴轉錄模型）+ `Beat This!`。
-  - 純 CPU 環境可跑 `Transkun`（高精）或 `--profile cpu-fast`（Spotify `Basic Pitch` 快速轉錄）。
-- **100% 免費開源技術棧**：`ffmpeg` + `Transkun` / `Basic Pitch` + `Beat This!` + `music21` + `MuseScore Studio CLI`。
+  - 預設使用 **`Transkun`**（開源鋼琴轉錄 SOTA）+ **`Beat This!`**，支援 NVIDIA CUDA 與純 CPU（含 Apple Silicon Mac）。
+- **100% 免費開源技術棧**：`ffmpeg` + `Transkun` + `Beat This!` + `OpenCV` / `Pillow` + `MuseScore Studio CLI`。
 
-## 系統前置工具
+---
+
+## 安裝指南（建議使用 Python 3.12）
+
+> **注意**：`Transkun` 與 `Beat This!` 在純 CPU 環境也能直接執行且準確率遠高於 `Basic Pitch`。在 Python 3.12 環境建議**直接安裝 `.[gpu,video,dev]` 並跳過 `cpu-fast`（`basic-pitch`）**，避免其舊版 `tensorflow`/`numpy` 相依造成 `pip resolution-too-deep` 錯誤。
+
+### macOS（Apple Silicon / Intel）
+
+macOS 系統內建的 `python3` 為舊版 3.9，請先透過 Homebrew 安裝 Python 3.12、FFmpeg 與 MuseScore 4：
 
 ```bash
-# Ubuntu / Debian
-sudo apt-get update && sudo apt-get install -y ffmpeg musescore3 xvfb
-```
+# 1. 安裝系統工具與 Python 3.12
+brew install python@3.12 ffmpeg
+brew install --cask musescore
 
-## 安裝
-
-```bash
-python3 -m venv .venv
+# 2. 下載專案並用 Python 3.12 建立虛擬環境
+git clone https://github.com/GcTzw/sheet-song-convert.git
+cd sheet-song-convert
+$(brew --prefix python@3.12)/bin/python3.12 -m venv .venv
 source .venv/bin/activate
 
-# 核心套件（含 MIDI → 雙手樂譜 + MuseScore 渲染 + QA 報告）
-pip install -e ".[dev]"
-
-# GPU 高精轉錄引擎（推薦有 GPU 環境）
-pip install -e ".[gpu]"
-
-# 純 CPU 快速轉錄引擎（輕量備選）
-pip install -e ".[cpu-fast]"
+# 3. 安裝套件與驗證（預期 22/22 通過）
+pip install -U pip
+pip install -e ".[gpu,video,dev]"
+python -m unittest discover -s tests -v
 ```
+
+*(程式會自動偵測 `/Applications/MuseScore 4.app/Contents/MacOS/mscore`，不需手動設定 MuseScore PATH。)*
+
+**選配：免進 `.venv` 全域執行 `sheet-convert`**
+```bash
+# Apple Silicon Mac（若 /opt/homebrew/bin 不存在改連到 /usr/local/bin）
+ln -sf "$(pwd)/.venv/bin/sheet-convert" /opt/homebrew/bin/sheet-convert
+```
+
+---
+
+### Windows（PowerShell）
+
+```powershell
+# 1. 安裝前置工具（裝完後請關閉並重新開啟 PowerShell 讓 PATH 生效）
+winget install Git.Git
+winget install Python.Python.3.12
+winget install Gyan.FFmpeg
+winget install MuseScore.MuseScore
+
+# 2. 下載專案並建立 Python 3.12 虛擬環境
+git clone https://github.com/GcTzw/sheet-song-convert.git
+cd sheet-song-convert
+
+# 若第一次啟用虛擬環境被權限阻擋，先執行這一行（只需一次）
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -U pip
+```
+
+**安裝 Python 套件（依是否有 NVIDIA GPU 選擇）**：
+
+- **若有 NVIDIA GPU（推薦，先裝 CUDA 版 PyTorch 再裝專案）**：
+  ```powershell
+  pip install torch --index-url https://download.pytorch.org/whl/cu126
+  pip install -e ".[gpu,video,dev]"
+  ```
+- **若無 NVIDIA GPU（純 CPU）**：
+  ```powershell
+  pip install -e ".[gpu,video,dev]"
+  ```
+
+> **Windows 常見排錯：`Building wheel for ncls ... error: Microsoft Visual C++ 14.0 or greater is required`**
+> `ncls` 僅用於 `transkun` 訓練腳本，轉譜推論不需要它。你有兩種解法：
+> 1. **免裝編譯器快速解法（推薦）**：
+>    ```powershell
+>    pip install -e ".[video,dev]"
+>    pip install "setuptools>=70,<81" beat-this moduleconf pretty_midi pydub soxr einops rotary-embedding-torch
+>    pip install --no-deps "transkun>=2.0"
+>    ```
+> 2. **或補裝 C++ Build Tools 後重跑 `pip install -e ".[gpu,video,dev]"`**：
+>    ```powershell
+>    winget install Microsoft.VisualStudio.2022.BuildTools --override "--quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+>    ```
+
+**驗證測試**（程式會自動偵測 `C:\Program Files\MuseScore 4\bin\MuseScore4.exe`）：
+```powershell
+python -m unittest discover -s tests -v
+```
+
+---
+
+### Linux（Ubuntu / Debian）
+
+```bash
+sudo apt-get update && sudo apt-get install -y ffmpeg musescore3 xvfb
+
+git clone https://github.com/GcTzw/sheet-song-convert.git
+cd sheet-song-convert
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -U pip
+pip install -e ".[gpu,video,dev]"
+python -m unittest discover -s tests -v
+```
+
+---
 
 ## 快速開始
 
 ### 一鍵獨立轉譜（自動模式）
 ```bash
-sheet-convert run path/to/piano.wav -o ./output
-# 或指定純 CPU 快速模式
-sheet-convert run path/to/piano.mp4 -o ./output --profile cpu-fast
-# Synthesia 瀑布流影片（自動偵測鍵盤與雙色左右手，並可過濾音訊泛音雜訊）
-sheet-convert run path/to/synthesia.mp4 -o ./output --video-mode synthesia --filter-video-noise
+# 一般鋼琴音訊／演奏片（抒情曲推薦加 --quantize 8，版面更清爽好讀）
+sheet-convert run path/to/piano.mp3 -o ./output --quantize 8 --require-musescore
+
+# Synthesia 瀑布流影片（自動偵測 88 鍵與雙色左右手，並可過濾音訊泛音雜訊）
+sheet-convert run path/to/synthesia.mp4 -o ./output --video-mode synthesia --filter-video-noise --quantize 8 --require-musescore
 ```
 
-### 原子化子命令（供進階調整或 AI Skill 呼叫）
+### 原子化子命令（供快速重調參數或 AI Skill 呼叫）
 ```bash
 # 1. 媒體勘查與影格取樣
 sheet-convert probe input.mp4 --work-dir ./work
@@ -61,21 +144,24 @@ sheet-convert synthesia input.mp4 --work-dir ./work --left-color blue --right-co
 # 2. 音訊抽取、AMT 轉 MIDI、影像融合與音樂分析（產出 performance.mid 與 analysis.json）
 sheet-convert extract input.mp4 --work-dir ./work --profile accurate --video-mode auto
 
-# 3. 定調、雙手分軌、MusicXML 建構與記號清洗
-sheet-convert score --work-dir ./work --key "A minor" --meter "4/4" --quantize 16
+# 3. 定調／曲中轉調、雙手分軌、踏板殘響清理與 MusicXML 建構（不用重跑 Transkun，2 秒出新譜）
+sheet-convert score --work-dir ./work --quantize 8 --max-hand-notes 4 --max-hand-span 12 --title "My Song"
+# 若要強制全曲單一調號不換調，可加：--key "E major" --no-key-changes
 
 # 4. MuseScore 無頭渲染 PDF / PNG 與產出 qa_report.json
-sheet-convert render --work-dir ./work
+sheet-convert render --work-dir ./work --require-musescore
 
 # 5.（純網頁版 AI 訂閱專用）匯出審查包與固定 Prompt，可直接上傳到 gemini.google.com / chatgpt.com / claude.ai
 sheet-convert export-review --work-dir ./work
 ```
 
+---
+
 ## AI Skill 整合（免額外 API Key，沿用既有個人訂閱）
 
 - **訂閱制 Agent CLI / IDE（Google AI Pro → Gemini CLI / Antigravity、ChatGPT Plus → Codex CLI、Claude Pro → Claude Code）**：
   ```bash
-  # 一鍵安裝 Skill 至本機支援的 AI Agent 目錄
+  # macOS / Linux 一鍵安裝 Skill 至本機支援的 AI Agent 目錄
   ./scripts/install-skill.sh --target all
   ```
   安裝後，直接將音訊或 Synthesia 影片路徑交給 AI 並要求「轉成鋼琴雙手譜」，AI 會依照 [skills/sheet-song-convert/SKILL.md](skills/sheet-song-convert/SKILL.md) 自動完成勘查、影格判讀、定調裁決與視覺校譜修正。
