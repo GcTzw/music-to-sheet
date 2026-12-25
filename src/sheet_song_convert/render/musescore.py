@@ -67,6 +67,10 @@ def render_with_musescore(
         warnings.append(f"MuseScore PDF export failed: {err_pdf}")
         pdf_path = None  # type: ignore[assignment]
 
+    # Remove stale PNG pages from previous renders before exporting new ones
+    for old_png in output_dir.glob(f"{base_name}_page*.png"):
+        old_png.unlink(missing_ok=True)
+
     # MuseScore exports multi-page PNGs as `<base>_page-1.png`, `<base>_page-2.png`, ...
     png_target = output_dir / f"{base_name}_page.png"
     ok_png, err_png = _run_musescore_export(mscore_bin, musicxml_path, png_target)
