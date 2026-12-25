@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sheet-song-convert"
+version = "0.1.0"
+description = "Convert solo piano audio/video and Synthesia videos into clean two-hand grand staff sheet music (PDF, PNG, MusicXML)."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "click>=8.1",
+]
+
+[project.optional-dependencies]
+gpu = [
+    "torch>=2.1",
+    "transkun>=2.0",
+    "beat-this",
+]
+cpu-fast = [
+    "basic-pitch>=0.3",
+]
+video = [
+    "opencv-python-headless>=4.9",
+]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+sheet-convert = "sheet_song_convert.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

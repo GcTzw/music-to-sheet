@@ -1,0 +1,437 @@
+"""Clean Piano Grand Staff MusicXML 4.0 generator.
+
+Produces a standard two-staff piano score:
+- Staff 1: Treble clef (right hand)
+- Staff 2: Bass clef (left hand)
+- Accurate key signature + explicit major/minor label in the score header
+- Strictly strips dynamics, pedal marks, and expression slurs
+- Preserves rhythmic ties across beats and barlines
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+import xml.etree.ElementTree as ET
+
+from ..models import BeatGrid, NoteEvent
+from .beats import parse_meter
+from .hand_split import split_hands_dp
+from .key_analysis import parse_key_spec, spell_pitch
+
+# Divisions per quarter note (12 supports 16th=3, 8th=6, dotted-8th=9, quarter=12, half=24, whole=48, triplet-8th=4)
+DIVISIONS = 12
+
+# Standard single-notehead durations in ticks (largest first for greedy decomposition)
+DURATION_SPECS: list[tuple[int, str, bool]] = [
+    (48, "whole", False),
+    (36, "half", True),
+    (24, "half", False),
+    (18, "quarter", True),
+    (12, "quarter", False),
+    (9, "eighth", True),
+    (6, "eighth", False),
+    (4, "eighth", False),  # fallback for triplet if needed
+    (3, "16th", False),
+]
+
+FORBIDDEN_MUSICXML_TAGS = {"dynamics", "wedge", "pedal", "slur"}
+
+
+@dataclass
+class QuantizedNote:
+    pitch: int
+    start_tick: int
+    end_tick: int
+    hand: str  # "right" | "left"
+
+
+def _sec_to_beat(t: float, beat_grid: BeatGrid) -> float:
+    """Map timestamp in seconds to continuous beat units using detected beat grid."""
+    beats = beat_grid.beats
+    beat_sec = 60.0 / max(20.0, beat_grid.bpm)
+    if len(beats) < 2:
+        return max(0.0, t / beat_sec)
+
+    if t <= beats[0]:
+        return max(0.0, (t - beats[0]) / beat_sec)
+    if t >= beats[-1]:
+        return (len(beats) - 1) + (t - beats[-1]) / beat_sec
+
+    # Binary search enclosing beat interval
+    lo, hi = 0, len(beats) - 1
+    while lo + 1 < hi:
+        mid = (lo + hi) // 2
+        if beats[mid] <= t:
+            lo = mid
+        else:
+            hi = mid
+    span = max(1e-6, beats[hi] - beats[lo])
+    return lo + (t - beats[lo]) / span
+
+
+def quantize_notes(
+    notes: list[NoteEvent],
+    beat_grid: BeatGrid,
+    quantize_grid: int = 16,
+    min_note_ms: float = 60.0,
+    pickup_beats: float = 0.0,
+) -> list[QuantizedNote]:
+    """Quantize NoteEvent timestamps into integer MusicXML ticks."""
+    step_ticks = {4: 12, 8: 6, 16: 3}.get(quantize_grid, 3)
+    min_sec = min_note_ms / 1000.0
+    pickup_ticks = int(round(pickup_beats * DIVISIONS))
+
+    qnotes: list[QuantizedNote] = []
+    for n in notes:
+        if n.duration < min_sec:
+            continue
+        b_start = _sec_to_beat(n.start, beat_grid)
+        b_end = _sec_to_beat(n.end, beat_grid)
+        s_tick = int(round((b_start * DIVISIONS) / step_ticks)) * step_ticks + pickup_ticks
+        e_tick = int(round((b_end * DIVISIONS) / step_ticks)) * step_ticks + pickup_ticks
+        s_tick = max(0, s_tick)
+        if e_tick <= s_tick:
+            e_tick = s_tick + step_ticks
+        qnotes.append(
+            QuantizedNote(
+                pitch=n.pitch,
+                start_tick=s_tick,
+                end_tick=e_tick,
+                hand=n.hand or ("right" if n.pitch >= 60 else "left"),
+            )
+        )
+
+    # Deduplicate identical (hand, start_tick, pitch) keeping longest duration
+    dedup: dict[tuple[str, int, int], QuantizedNote] = {}
+    for q in qnotes:
+        key = (q.hand, q.start_tick, q.pitch)
+        prev = dedup.get(key)
+        if prev is None or q.end_tick > prev.end_tick:
+            dedup[key] = q
+
+    result = sorted(dedup.values(), key=lambda q: (q.start_tick, q.pitch))
+    return result
+
+
+def _decompose_duration(ticks: int) -> list[tuple[int, str, bool]]:
+    """Decompose a positive tick duration into standard notehead/rest pieces."""
+    parts: list[tuple[int, str, bool]] = []
+    rem = ticks
+    while rem > 0:
+        matched = False
+        for dur, ntype, dotted in DURATION_SPECS:
+            if dur <= rem and dur != 4:
+                parts.append((dur, ntype, dotted))
+                rem -= dur
+                matched = True
+                break
+        if not matched:
+            parts.append((rem, "16th", False))
+            break
+    return parts
+
+
+def _build_staff_measure_events(
+    hand_notes: list[QuantizedNote],
+    bar_start: int,
+    bar_end: int,
+) -> list[tuple[int, int, list[tuple[int, bool, bool]]]]:
+    """Build non-overlapping chord/rest segments for one hand within a single measure.
+
+    Returns a list of `(seg_start, seg_end, [(pitch, tie_stop, tie_start), ...])`
+    covering `[bar_start, bar_end)` completely. An empty pitch list represents a rest.
+    """
+    active = [n for n in hand_notes if n.end_tick > bar_start and n.start_tick < bar_end]
+    if not active:
+        return [(bar_start, bar_end, [])]
+
+    # Collect cut points at note onsets inside this measure (polyphonic-friendly homophonic reduction)
+    cut_points = {bar_start, bar_end}
+    for n in active:
+        cut_points.add(max(bar_start, n.start_tick))
+        cut_points.add(min(bar_end, n.end_tick))
+
+    points = sorted(cut_points)
+    segments: list[tuple[int, int, list[tuple[int, bool, bool]]]] = []
+
+    for i in range(len(points) - 1):
+        s0, s1 = points[i], points[i + 1]
+        if s1 <= s0:
+            continue
+        pitches_in_seg: list[tuple[int, bool, bool]] = []
+        for n in active:
+            if n.start_tick <= s0 and n.end_tick >= s1:
+                tie_stop = n.start_tick < s0
+                tie_start = n.end_tick > s1
+                pitches_in_seg.append((n.pitch, tie_stop, tie_start))
+        # Deduplicate pitches inside the same segment
+        seen: dict[int, tuple[int, bool, bool]] = {}
+        for p, ts, te in pitches_in_seg:
+            if p not in seen:
+                seen[p] = (p, ts, te)
+            else:
+                old_p, old_ts, old_te = seen[p]
+                seen[p] = (old_p, old_ts or ts, old_te or te)
+        segments.append((s0, s1, sorted(seen.values(), key=lambda x: x[0])))
+
+    return segments
+
+
+def _append_note_xml(
+    measure_el: ET.Element,
+    pitch: int | None,
+    duration: int,
+    note_type: str,
+    dotted: bool,
+    voice: int,
+    staff: int,
+    tonic: str,
+    mode: str,
+    is_chord: bool = False,
+    tie_stop: bool = False,
+    tie_start: bool = False,
+) -> None:
+    note_el = ET.SubElement(measure_el, "note")
+    if is_chord:
+        ET.SubElement(note_el, "chord")
+
+    if pitch is None:
+        ET.SubElement(note_el, "rest")
+    else:
+        step, alter, octave = spell_pitch(pitch, tonic, mode)
+        pitch_el = ET.SubElement(note_el, "pitch")
+        ET.SubElement(pitch_el, "step").text = step
+        if alter != 0:
+            ET.SubElement(pitch_el, "alter").text = str(alter)
+        ET.SubElement(pitch_el, "octave").text = str(octave)
+
+    ET.SubElement(note_el, "duration").text = str(duration)
+    if pitch is not None:
+        if tie_stop:
+            ET.SubElement(note_el, "tie", {"type": "stop"})
+        if tie_start:
+            ET.SubElement(note_el, "tie", {"type": "start"})
+
+    ET.SubElement(note_el, "voice").text = str(voice)
+    ET.SubElement(note_el, "type").text = note_type
+    if dotted:
+        ET.SubElement(note_el, "dot")
+    ET.SubElement(note_el, "staff").text = str(staff)
+
+    if pitch is not None and (tie_stop or tie_start):
+        notations_el = ET.SubElement(note_el, "notations")
+        if tie_stop:
+            ET.SubElement(notations_el, "tied", {"type": "stop"})
+        if tie_start:
+            ET.SubElement(notations_el, "tied", {"type": "start"})
+
+
+def _write_staff_segments(
+    measure_el: ET.Element,
+    segments: list[tuple[int, int, list[tuple[int, bool, bool]]]],
+    voice: int,
+    staff: int,
+    tonic: str,
+    mode: str,
+) -> None:
+    for s0, s1, chord_notes in segments:
+        pieces = _decompose_duration(s1 - s0)
+        for p_idx, (dur, ntype, dotted) in enumerate(pieces):
+            is_first_piece = p_idx == 0
+            is_last_piece = p_idx == len(pieces) - 1
+            if not chord_notes:
+                _append_note_xml(
+                    measure_el=measure_el,
+                    pitch=None,
+                    duration=dur,
+                    note_type=ntype,
+                    dotted=dotted,
+                    voice=voice,
+                    staff=staff,
+                    tonic=tonic,
+                    mode=mode,
+                )
+            else:
+                for n_idx, (pitch, orig_tie_stop, orig_tie_start) in enumerate(chord_notes):
+                    t_stop = orig_tie_stop if is_first_piece else True
+                    t_start = orig_tie_start if is_last_piece else True
+                    _append_note_xml(
+                        measure_el=measure_el,
+                        pitch=pitch,
+                        duration=dur,
+                        note_type=ntype,
+                        dotted=dotted,
+                        voice=voice,
+                        staff=staff,
+                        tonic=tonic,
+                        mode=mode,
+                        is_chord=(n_idx > 0),
+                        tie_stop=t_stop,
+                        tie_start=t_start,
+                    )
+
+
+def build_grand_staff_musicxml(
+    notes: list[NoteEvent],
+    beat_grid: BeatGrid,
+    key_spec: str,
+    output_path: Path,
+    title: str = "Piano Transcription",
+    quantize: int = 16,
+    min_note_ms: float = 60.0,
+    pickup_beats: float = 0.0,
+    split_bias: float = 0.0,
+) -> tuple[Path, dict[str, Any]]:
+    """Generate a clean two-hand grand staff MusicXML 4.0 file and return stats."""
+    tonic, mode, fifths = parse_key_spec(key_spec)
+    key_display = f"{tonic} {'Major' if mode == 'major' else 'Minor'}"
+    beats_num, beat_type = parse_meter(beat_grid.meter)
+    measure_ticks = int(round(beats_num * (4.0 / beat_type) * DIVISIONS))
+
+    assigned = split_hands_dp(notes, split_bias=split_bias)
+    qnotes = quantize_notes(
+        assigned,
+        beat_grid=beat_grid,
+        quantize_grid=quantize,
+        min_note_ms=min_note_ms,
+        pickup_beats=pickup_beats,
+    )
+
+    rh_notes = [q for q in qnotes if q.hand == "right"]
+    lh_notes = [q for q in qnotes if q.hand == "left"]
+
+    max_tick = max((q.end_tick for q in qnotes), default=measure_ticks)
+    num_measures = max(1, (max_tick + measure_ticks - 1) // measure_ticks)
+
+    # Root MusicXML 4.0 document
+    root = ET.Element("score-partwise", {"version": "4.0"})
+
+    work_el = ET.SubElement(root, "work")
+    ET.SubElement(work_el, "work-title").text = title
+
+    ident_el = ET.SubElement(root, "identification")
+    encoding_el = ET.SubElement(ident_el, "encoding")
+    ET.SubElement(encoding_el, "software").text = "sheet-song-convert"
+
+    # Explicit header credits: title + Key (Major/Minor)
+    credit_title = ET.SubElement(root, "credit", {"page": "1"})
+    ET.SubElement(credit_title, "credit-type").text = "title"
+    ET.SubElement(credit_title, "credit-words", {"justify": "center", "valign": "top", "font-size": "22"}).text = title
+
+    credit_key = ET.SubElement(root, "credit", {"page": "1"})
+    ET.SubElement(credit_key, "credit-type").text = "subtitle"
+    ET.SubElement(
+        credit_key,
+        "credit-words",
+        {"justify": "center", "valign": "top", "font-size": "13"},
+    ).text = f"Key: {key_display}"
+
+    part_list = ET.SubElement(root, "part-list")
+    score_part = ET.SubElement(part_list, "score-part", {"id": "P1"})
+    ET.SubElement(score_part, "part-name").text = "Piano"
+    score_inst = ET.SubElement(score_part, "score-instrument", {"id": "P1-I1"})
+    ET.SubElement(score_inst, "instrument-name").text = "Piano"
+
+    part_el = ET.SubElement(root, "part", {"id": "P1"})
+
+    for m_idx in range(num_measures):
+        bar_start = m_idx * measure_ticks
+        bar_end = bar_start + measure_ticks
+        measure_el = ET.SubElement(part_el, "measure", {"number": str(m_idx + 1)})
+
+        if m_idx == 0:
+            attrs = ET.SubElement(measure_el, "attributes")
+            ET.SubElement(attrs, "divisions").text = str(DIVISIONS)
+
+            key_el = ET.SubElement(attrs, "key")
+            ET.SubElement(key_el, "fifths").text = str(fifths)
+            ET.SubElement(key_el, "mode").text = mode
+
+            time_el = ET.SubElement(attrs, "time")
+            ET.SubElement(time_el, "beats").text = str(beats_num)
+            ET.SubElement(time_el, "beat-type").text = str(beat_type)
+
+            ET.SubElement(attrs, "staves").text = "2"
+
+            clef_rh = ET.SubElement(attrs, "clef", {"number": "1"})
+            ET.SubElement(clef_rh, "sign").text = "G"
+            ET.SubElement(clef_rh, "line").text = "2"
+
+            clef_lh = ET.SubElement(attrs, "clef", {"number": "2"})
+            ET.SubElement(clef_lh, "sign").text = "F"
+            ET.SubElement(clef_lh, "line").text = "4"
+
+            # Tempo & explicit key label above measure 1
+            direction_el = ET.SubElement(measure_el, "direction", {"placement": "above"})
+            dir_type = ET.SubElement(direction_el, "direction-type")
+            ET.SubElement(dir_type, "words", {"font-weight": "bold"}).text = f"Key: {key_display}"
+            dir_type_metro = ET.SubElement(direction_el, "direction-type")
+            metro = ET.SubElement(dir_type_metro, "metronome")
+            ET.SubElement(metro, "beat-unit").text = "quarter"
+            ET.SubElement(metro, "per-minute").text = str(int(round(beat_grid.bpm)))
+            ET.SubElement(direction_el, "sound", {"tempo": str(int(round(beat_grid.bpm)))})
+
+        # Staff 1 (Right Hand, Voice 1)
+        rh_segments = _build_staff_measure_events(rh_notes, bar_start, bar_end)
+        _write_staff_segments(measure_el, rh_segments, voice=1, staff=1, tonic=tonic, mode=mode)
+
+        # Backup to bar start for Staff 2 (Left Hand, Voice 2)
+        backup_el = ET.SubElement(measure_el, "backup")
+        ET.SubElement(backup_el, "duration").text = str(measure_ticks)
+
+        lh_segments = _build_staff_measure_events(lh_notes, bar_start, bar_end)
+        _write_staff_segments(measure_el, lh_segments, voice=2, staff=2, tonic=tonic, mode=mode)
+
+    # Pretty-indent and write XML with DOCTYPE
+    ET.indent(root, space="  ")
+    xml_body = ET.tostring(root, encoding="unicode")
+    xml_full = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" '
+        '"http://www.musicxml.org/dtds/partwise.dtd">\n'
+        f"{xml_body}\n"
+    )
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(xml_full, encoding="utf-8")
+
+    # Compute structural metrics for QA
+    short_notes = sum(1 for q in qnotes if (q.end_tick - q.start_tick) < 3)
+    extreme_ledger = sum(
+        1
+        for q in qnotes
+        if (q.hand == "right" and (q.pitch < 55 or q.pitch > 88))
+        or (q.hand == "left" and (q.pitch < 33 or q.pitch > 67))
+    )
+    # Count wide simultaneous chord spans (> 14 semitones) in a single hand
+    wide_spans = 0
+    for hand_list in (rh_notes, lh_notes):
+        by_start: dict[int, list[int]] = {}
+        for q in hand_list:
+            by_start.setdefault(q.start_tick, []).append(q.pitch)
+        for ps in by_start.values():
+            if len(ps) > 1 and (max(ps) - min(ps)) > 14:
+                wide_spans += 1
+
+    # Estimate accidental density relative to key signature
+    from .key_analysis import MAJOR_SCALE_INTERVALS, MINOR_SCALE_INTERVALS, TONIC_TO_PC
+
+    tonic_pc = TONIC_TO_PC[tonic]
+    diatonic = MAJOR_SCALE_INTERVALS if mode == "major" else MINOR_SCALE_INTERVALS
+    accidentals = sum(1 for q in qnotes if ((q.pitch - tonic_pc) % 12) not in diatonic)
+
+    total_n = len(qnotes) or 1
+    stats = {
+        "key_label": key_display,
+        "meter": beat_grid.meter,
+        "bpm": beat_grid.bpm,
+        "measure_count": num_measures,
+        "right_hand_notes": len(rh_notes),
+        "left_hand_notes": len(lh_notes),
+        "accidental_density": round(accidentals / total_n, 4),
+        "short_note_ratio": round(short_notes / total_n, 4),
+        "extreme_ledger_ratio": round(extreme_ledger / total_n, 4),
+        "wide_span_chords": wide_spans,
+    }
+    return output_path, stats
