@@ -50,7 +50,7 @@
 - 即時顯示環境健檢（GPU/CPU、FFmpeg、MuseScore、Transkun、yt-dlp）與轉譜進度條。
 - 內建 **`comparison.wav` 聽覺檢核播放器**（左聲道偏原曲、右聲道偏轉譜合成音），戴耳機即可快速確認有無漏音或拍子偏移。
 - 直接翻頁預覽每頁樂譜 PNG（支援點擊放大）並一鍵下載 **PDF / MusicXML / WAV / MIDI**。
-- **免重跑 AI 秒速微調排版**：調整最小拍值（8 分／16 分）、強制調性、開關曲中轉調、單手最多音數／跨度，1–2 秒立即重新出譜。
+- **免重跑 AI 秒速微調排版**：調整最小拍值（8 分／16 分）、**拍點模式（固定 `fixed` ／ 彈性速度追蹤 `follow`）**、強制調性、開關曲中轉調、單手最多音數／跨度，1–2 秒立即重新出譜。
 
 > **維護與發佈規範**：每次版本更新前，請依 [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md) 逐項確認安裝程式、GUI 設定、單元測試與 `README.md` 同步更新。
 
@@ -194,6 +194,7 @@ sheet-convert extract input.mp4 --work-dir ./work --profile accurate --video-mod
 
 # 3. 定調／曲中轉調、雙手分軌、踏板殘響清理與 MusicXML 建構（不用重跑 Transkun，2 秒出新譜）
 sheet-convert score --work-dir ./work --quantize 8 --max-hand-notes 4 --max-hand-span 12 --title "My Song"
+# 若演奏有明顯漸慢／彈性速度（Rubato），可加：--grid-mode follow
 # 若要強制全曲單一調號不換調，可加：--key "E major" --no-key-changes
 
 # 4. MuseScore 無頭渲染 PDF / PNG 與產出 qa_report.json

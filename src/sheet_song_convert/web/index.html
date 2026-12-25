@@ -505,6 +505,14 @@
           </div>
         </div>
 
+        <div class="field">
+          <label for="gridModeSelect">拍點量化模式</label>
+          <select id="gridModeSelect">
+            <option value="fixed" selected>固定拍點（fixed，標準穩定）</option>
+            <option value="follow">彈性速度追蹤（follow，適合漸慢／抒情曲 Rubato）</option>
+          </select>
+        </div>
+
         <label class="checkbox-row">
           <input type="checkbox" id="detectModulations" checked />
           <span>自動偵測曲中轉調（Key Change）</span>
@@ -614,6 +622,13 @@
                   <option value="8">8 分音符</option>
                   <option value="16">16 分音符</option>
                   <option value="4">4 分音符</option>
+                </select>
+              </div>
+              <div class="field" style="margin-top:0;">
+                <label for="rsGridMode">拍點模式</label>
+                <select id="rsGridMode">
+                  <option value="fixed">固定拍點（fixed）</option>
+                  <option value="follow">彈性速度（follow）</option>
                 </select>
               </div>
               <div class="field" style="margin-top:0;">
@@ -847,8 +862,14 @@
       } else if (st.key_label || an.recommended_key) {
         metrics.push({ k: '偵測調性', v: st.key_label || an.recommended_key });
       }
-      if (an.bpm) metrics.push({ k: '速度 / 拍號', v: `${Math.round(an.bpm)} BPM · ${an.meter || '4/4'}` });
+      if (an.bpm) {
+        const bpmVal = st.grid_mode === 'follow' && st.local_bpm_min && st.local_bpm_max
+          ? `${Math.round(st.local_bpm_min)}–${Math.round(st.local_bpm_max)} BPM (彈性) · ${an.meter || '4/4'}`
+          : `${Math.round(an.bpm)} BPM · ${an.meter || '4/4'}`;
+        metrics.push({ k: '速度 / 拍號', v: bpmVal });
+      }
       if (an.note_count != null) metrics.push({ k: '總音符數', v: `${an.note_count} 音` });
+      if (st.mean_timing_error_ms != null) metrics.push({ k: '拍點對齊誤差', v: `${st.mean_timing_error_ms} ms` });
       if (qa.accidental_density != null) metrics.push({ k: '臨時記號比例', v: `${(qa.accidental_density * 100).toFixed(1)}%` });
       if (qa.wide_span_chords != null) metrics.push({ k: '超寬跨度和弦', v: `${qa.wide_span_chords} 個` });
       document.getElementById('metricsGrid').innerHTML = metrics.map(m => `
@@ -882,6 +903,7 @@
         rescoreBox.style.display = 'block';
         const p = job.params || {};
         document.getElementById('rsQuantize').value = String(p.quantize || 8);
+        document.getElementById('rsGridMode').value = String(p.grid_mode || 'fixed');
         document.getElementById('rsKey').value = p.key_override || '';
         document.getElementById('rsMaxNotes').value = String(p.max_hand_notes || 4);
         document.getElementById('rsMaxSpan').value = String(p.max_hand_span || 12);
@@ -920,6 +942,7 @@
         engine: eng,
         profile: eng === 'basic_pitch' ? 'cpu-fast' : 'accurate',
         quantize: Number(document.getElementById('quantizeSelect').value),
+        grid_mode: document.getElementById('gridModeSelect').value,
         max_hand_notes: Number(document.getElementById('maxHandNotes').value),
         max_hand_span: 12,
         detect_modulations: document.getElementById('detectModulations').checked,
@@ -996,6 +1019,7 @@
       try {
         const payload = {
           quantize: Number(document.getElementById('rsQuantize').value),
+          grid_mode: document.getElementById('rsGridMode').value,
           key_override: document.getElementById('rsKey').value.trim() || null,
           max_hand_notes: Number(document.getElementById('rsMaxNotes').value),
           max_hand_span: Number(document.getElementById('rsMaxSpan').value),

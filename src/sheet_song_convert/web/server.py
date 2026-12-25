@@ -360,6 +360,9 @@ class JobManager:
         max_hand_span = max(7, min(24, int(params.get("max_hand_span") or 12)))
         detect_mod_raw = params.get("detect_modulations")
         detect_modulations = None if detect_mod_raw is None else bool(detect_mod_raw)
+        grid_mode = str(params.get("grid_mode") or "fixed").strip().lower()
+        if grid_mode not in ("fixed", "follow"):
+            grid_mode = "fixed"
         title = _opt_str(params.get("title")) or default_title
 
         run_score(
@@ -374,6 +377,7 @@ class JobManager:
             detect_modulations=detect_modulations,
             max_hand_notes=max_hand_notes,
             max_hand_span=max_hand_span,
+            grid_mode=grid_mode,
             title=title,
         )
 

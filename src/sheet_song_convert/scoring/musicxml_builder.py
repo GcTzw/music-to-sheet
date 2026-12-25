@@ -361,6 +361,28 @@ def _clean_hand_sustain_overlaps(
     return [n for n in cleaned if n.end_tick > n.start_tick]
 
 
+def _mean_quantize_error_ms(
+    notes: list[NoteEvent],
+    beat_grid: BeatGrid,
+    quantize_grid: int,
+    min_note_ms: float,
+) -> float:
+    """Measure average onset-to-grid snap error in milliseconds."""
+    step_ticks = {4: 12, 8: 6, 16: 3}.get(quantize_grid, 3)
+    min_sec = min_note_ms / 1000.0
+    beat_sec = 60.0 / max(20.0, beat_grid.bpm)
+    errs_ms: list[float] = []
+    for n in notes:
+        if n.duration < min_sec:
+            continue
+        b_start = _sec_to_beat(n.start, beat_grid)
+        raw_ticks = b_start * DIVISIONS
+        snapped_ticks = round(raw_ticks / step_ticks) * step_ticks
+        diff_beats = abs(raw_ticks - snapped_ticks) / DIVISIONS
+        errs_ms.append(diff_beats * beat_sec * 1000.0)
+    return round(sum(errs_ms) / len(errs_ms), 2) if errs_ms else 0.0
+
+
 def build_grand_staff_musicxml(
     notes: list[NoteEvent],
     beat_grid: BeatGrid,
@@ -374,6 +396,7 @@ def build_grand_staff_musicxml(
     detect_modulations: bool = True,
     max_hand_notes: int = 4,
     max_hand_span: int = 12,
+    grid_mode: str = "fixed",
 ) -> tuple[Path, dict[str, Any]]:
     """Generate a clean two-hand grand staff MusicXML 4.0 file and return stats."""
     from .key_analysis import (
@@ -383,15 +406,31 @@ def build_grand_staff_musicxml(
         TONIC_TO_PC,
         detect_key_changes,
     )
+    from .rubato import build_follow_beat_grid
+
+    mode_norm = (grid_mode or "fixed").strip().lower()
+    if mode_norm not in ("fixed", "follow"):
+        raise ValueError(f"Unsupported grid_mode '{grid_mode}'. Choose 'fixed' or 'follow'.")
+
+    active_grid = beat_grid
+    rubato_stats: dict[str, Any] = {
+        "grid_mode": "fixed",
+        "rubato_active": False,
+        "local_bpm_min": round(float(beat_grid.bpm), 1),
+        "local_bpm_max": round(float(beat_grid.bpm), 1),
+    }
+    if mode_norm == "follow":
+        active_grid, rubato_stats = build_follow_beat_grid(notes, beat_grid)
 
     tonic, mode, fifths = parse_key_spec(key_spec)
-    beats_num, beat_type = parse_meter(beat_grid.meter)
+    beats_num, beat_type = parse_meter(active_grid.meter)
     measure_ticks = int(round(beats_num * (4.0 / beat_type) * DIVISIONS))
 
     assigned = split_hands_dp(notes, split_bias=split_bias)
+    mean_timing_err_ms = _mean_quantize_error_ms(assigned, active_grid, quantize, min_note_ms)
     qnotes = quantize_notes(
         assigned,
-        beat_grid=beat_grid,
+        beat_grid=active_grid,
         quantize_grid=quantize,
         min_note_ms=min_note_ms,
         pickup_beats=pickup_beats,
@@ -487,8 +526,8 @@ def build_grand_staff_musicxml(
             dir_type_metro = ET.SubElement(direction_el, "direction-type")
             metro = ET.SubElement(dir_type_metro, "metronome")
             ET.SubElement(metro, "beat-unit").text = "quarter"
-            ET.SubElement(metro, "per-minute").text = str(int(round(beat_grid.bpm)))
-            ET.SubElement(direction_el, "sound", {"tempo": str(int(round(beat_grid.bpm)))})
+            ET.SubElement(metro, "per-minute").text = str(int(round(active_grid.bpm)))
+            ET.SubElement(direction_el, "sound", {"tempo": str(int(round(active_grid.bpm)))})
         elif bar_num == active_seg.start_measure:
             # Mid-song key change: emit new key signature + explicit Major/Minor label
             attrs = ET.SubElement(measure_el, "attributes")
@@ -552,8 +591,13 @@ def build_grand_staff_musicxml(
     stats = {
         "key_label": key_display,
         "key_changes": [seg.to_dict() for seg in key_segments],
-        "meter": beat_grid.meter,
-        "bpm": beat_grid.bpm,
+        "meter": active_grid.meter,
+        "bpm": active_grid.bpm,
+        "grid_mode": rubato_stats["grid_mode"],
+        "rubato_active": rubato_stats["rubato_active"],
+        "local_bpm_min": rubato_stats["local_bpm_min"],
+        "local_bpm_max": rubato_stats["local_bpm_max"],
+        "mean_timing_error_ms": mean_timing_err_ms,
         "measure_count": num_measures,
         "right_hand_notes": len(rh_notes),
         "left_hand_notes": len(lh_notes),
