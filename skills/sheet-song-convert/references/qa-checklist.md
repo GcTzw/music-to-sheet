@@ -4,8 +4,9 @@ Use this lookup table during **Step 4 (Visual QA Loop)** whenever `qa_report.jso
 
 | Visual / Metric Symptom | Likely Cause | Parameter Fix & Re-run Command |
 | :--- | :--- | :--- |
-| **Many sharps/flats throughout** (`accidental_density > 0.25`) | Wrong key signature or swapped relative major/minor | Pick the next-best candidate in `analysis.json` (`top_keys`) and pass `--key "<Tonic> <major\|minor>"` |
+| **Many sharps/flats throughout** (`accidental_density > 0.25`) | Wrong key signature, swapped relative major/minor, or mid-song key modulation | Check `analysis.json` (`top_keys`) or ensure `--detect-key-changes` is enabled; if a single key is desired, pass `--key "<Tonic> <major\|minor>" --no-key-changes` |
 | **Relative major/minor mismatch** (e.g., C major instead of A minor) | Close Krumhansl-Schmuckler correlation | Check `evidence.last_bass_pc` & `leading_tone_bonus`; override with `--key "A minor"` |
+| **Unplayable 5–6 note chords or wide >1-octave chords** (`wide_span_chords > 0`) | Sustain-pedal overlap across beats or rolled chords | Re-run `score` with stricter `--max-hand-notes 3` (or `4`) and `--max-hand-span 12` |
 | **Flood of 16th/32nd fragments or messy rests** (`short_note_ratio > 0.20`) | Over-fine quantization or short ghost notes from AMT | Re-run `score` with `--quantize 8 --min-note-ms 90` |
 | **Barlines feel shifted / phrases land on beat 2 or 4** | Unaccounted pickup measure (anacrusis) | Re-run `score` with `--pickup-beats 1` (or `0.5`, `2`, `3`) |
 | **Right hand has many lower ledger lines** (`extreme_ledger_ratio > 0.15`) | Split center too low (sending bass notes to RH) | Re-run `score` with positive `--split-bias 3` (or `5`) |

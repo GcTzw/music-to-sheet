@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Convert solo piano audio/video and Synthesia videos into clean two-hand grand staff sheet music (PDF, PNG, MusicXML)."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
 dependencies = [
     "click>=8.1",
 ]
