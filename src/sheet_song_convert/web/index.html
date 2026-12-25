@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>music-to-sheet 鋼琴轉譜工作台</title>
+  <style>
+    :root {
+      --bg: #f6f5f1;
+      --card: #ffffff;
+      --ink: #1e242b;
+      --muted: #5f6b7a;
+      --border: #e3e0d8;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --ok-bg: #e7f6ec;
+      --ok-ink: #166534;
+      --warn-bg: #fef3c7;
+      --warn-ink: #92400e;
+      --err-bg: #fee2e2;
+      --err-ink: #991b1b;
+      --radius: 12px;
+      --shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.5;
+    }
+    header {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #1e293b, #2563eb);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-size: 18px;
+      font-weight: 700;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+    }
+    .brand small {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .env-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .chip {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #eef2f7;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .chip.ok { background: var(--ok-bg); color: var(--ok-ink); }
+    .chip.warn { background: var(--warn-bg); color: var(--warn-ink); }
+
+    main {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 20px;
+      display: grid;
+      grid-template-columns: 370px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 960px) {
+      main { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: var(--shadow);
+      margin-bottom: 16px;
+    }
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 15px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .dropzone {
+      border: 2px dashed #cbd5e1;
+      border-radius: 10px;
+      padding: 22px 14px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      background: #fafaf8;
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--accent);
+      background: #eff6ff;
+    }
+    .dropzone strong { display: block; font-size: 14px; margin-bottom: 4px; }
+    .dropzone span { font-size: 12px; color: var(--muted); }
+    .selected-file {
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--ok-ink);
+      background: var(--ok-bg);
+      padding: 6px 10px;
+      border-radius: 8px;
+      display: none;
+      word-break: break-all;
+    }
+    .field {
+      margin-top: 12px;
+    }
+    .field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .field input[type="text"],
+    .field input[type="number"],
+    .field select {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 14px;
+      background: #fff;
+      color: var(--ink);
+    }
+    .row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    details.advanced {
+      margin-top: 14px;
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+    }
+    details.advanced summary {
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      user-select: none;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 10px 16px;
+      border-radius: 9px;
+      border: 1px solid transparent;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background 0.15s ease;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+      width: 100%;
+      margin-top: 16px;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-secondary {
+      background: #f1f5f9;
+      color: var(--ink);
+      border-color: var(--border);
+    }
+    .btn-secondary:hover:not(:disabled) { background: #e2e8f0; }
+
+    .progress-wrap {
+      margin-top: 14px;
+      display: none;
+    }
+    .progress-bar {
+      width: 100%;
+      height: 8px;
+      background: #e5e7eb;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 0.25s ease;
+    }
+    .progress-text {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+
+    .job-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 260px;
+      overflow-y: auto;
+    }
+    .job-item {
+      padding: 9px 11px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      background: #fafaf8;
+    }
+    .job-item.active {
+      border-color: var(--accent);
+      background: #eff6ff;
+    }
+    .job-item .name {
+      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .job-item .meta { font-size: 11px; color: var(--muted); }
+    .badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+    .badge.done { background: var(--ok-bg); color: var(--ok-ink); }
+    .badge.running { background: #dbeafe; color: #1e40af; }
+    .badge.error { background: var(--err-bg); color: var(--err-ink); }
+    .badge.uploaded { background: #f1f5f9; color: var(--muted); }
+
+    .empty-state {
+      text-align: center;
+      padding: 60px 20px;
+      color: var(--muted);
+    }
+    .empty-state h3 { margin: 0 0 8px; color: var(--ink); font-size: 18px; }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .metric {
+      background: #fafaf8;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 12px;
+    }
+    .metric .k { font-size: 11px; color: var(--muted); }
+    .metric .v { font-size: 15px; font-weight: 700; margin-top: 2px; }
+
+    .downloads {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .downloads .btn-dl-primary {
+      background: #166534;
+      color: #fff;
+    }
+    .downloads .btn-dl-primary:hover { background: #14532d; }
+
+    .rescore-box {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 16px;
+    }
+    .rescore-box h3 {
+      margin: 0 0 10px;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .rescore-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 10px;
+      align-items: end;
+    }
+
+    .alert {
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      margin-bottom: 12px;
+    }
+    .alert.warn { background: var(--warn-bg); color: var(--warn-ink); }
+    .alert.err { background: var(--err-bg); color: var(--err-ink); }
+
+    .gallery {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 14px;
+    }
+    .page-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      background: #fff;
+      cursor: zoom-in;
+    }
+    .page-card img {
+      width: 100%;
+      display: block;
+    }
+    .page-card .cap {
+      padding: 6px 10px;
+      font-size: 12px;
+      color: var(--muted);
+      border-top: 1px solid var(--border);
+      background: #fafaf8;
+    }
+
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.85);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      z-index: 100;
+      cursor: zoom-out;
+    }
+    .lightbox img {
+      max-width: 96vw;
+      max-height: 94vh;
+      border-radius: 8px;
+      background: #fff;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-icon">𝄞</div>
+      <div>
+        <h1>music-to-sheet 鋼琴轉譜工作台</h1>
+        <small>純鋼琴音訊 ／ Synthesia 瀑布流影片 → 乾淨雙手大譜表（離線免費）</small>
+      </div>
+    </div>
+    <div class="env-chips" id="envChips">
+      <span class="chip">正在檢查環境...</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- Left Column: Upload + Settings + History -->
+    <section>
+      <div class="card">
+        <h2>1. 選擇音訊或影片檔案</h2>
+        <div class="dropzone" id="dropzone">
+          <strong>點擊選擇檔案，或直接拖曳到這裡</strong>
+          <span>支援 MP3、WAV、FLAC、M4A、MP4、MOV、MKV、MIDI</span>
+          <input type="file" id="fileInput" hidden accept=".mp3,.wav,.flac,.m4a,.ogg,.aac,.mp4,.mov,.mkv,.webm,.mid,.midi" />
+        </div>
+        <div class="selected-file" id="selectedFile"></div>
+
+        <div class="field">
+          <label for="titleInput">樂譜標題（留空自動使用檔名）</label>
+          <input type="text" id="titleInput" placeholder="例如：Titanic - My Heart Will Go On" />
+        </div>
+
+        <div class="row-2">
+          <div class="field">
+            <label for="quantizeSelect">最小拍值（量化細度）</label>
+            <select id="quantizeSelect">
+              <option value="8" selected>8 分音符（抒情曲推薦，版面乾淨）</option>
+              <option value="16">16 分音符（快曲／細碎音）</option>
+              <option value="4">4 分音符（簡化節奏）</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="maxHandNotes">單手最多同時音數</label>
+            <select id="maxHandNotes">
+              <option value="3">最多 3 音（輕鬆好彈）</option>
+              <option value="4" selected>最多 4 音（標準推薦）</option>
+              <option value="5">最多 5 音（保留較滿和聲）</option>
+            </select>
+          </div>
+        </div>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="detectModulations" checked />
+          <span>自動偵測曲中轉調（Key Change）</span>
+        </label>
+
+        <details class="advanced">
+          <summary>進階設定（輸入類型、GPU/CPU、指定調性、裁切時間）</summary>
+          <div class="row-2">
+            <div class="field">
+              <label for="videoMode">輸入模式</label>
+              <select id="videoMode">
+                <option value="auto" selected>自動偵測</option>
+                <option value="audio-only">純音訊／演奏片</option>
+                <option value="synthesia">Synthesia 瀑布流影片</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="deviceSelect">運算裝置</label>
+              <select id="deviceSelect">
+                <option value="auto" selected>自動偵測</option>
+                <option value="cuda">NVIDIA GPU (CUDA)</option>
+                <option value="cpu">純 CPU</option>
+              </select>
+            </div>
+          </div>
+          <div class="row-2">
+            <div class="field">
+              <label for="keyOverride">指定調性（選填）</label>
+              <input type="text" id="keyOverride" placeholder="如 D major / A minor" />
+            </div>
+            <div class="field">
+              <label for="meterOverride">指定拍號（選填）</label>
+              <input type="text" id="meterOverride" placeholder="如 4/4 或 3/4" />
+            </div>
+          </div>
+          <div class="row-2">
+            <div class="field">
+              <label for="startSec">開始秒數（選填）</label>
+              <input type="number" id="startSec" min="0" step="1" placeholder="0" />
+            </div>
+            <div class="field">
+              <label for="endSec">結束秒數（選填）</label>
+              <input type="number" id="endSec" min="0" step="1" placeholder="全部" />
+            </div>
+          </div>
+        </details>
+
+        <button class="btn btn-primary" id="startBtn" disabled>開始轉譜</button>
+
+        <div class="progress-wrap" id="progressWrap">
+          <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+          <div class="progress-text" id="progressText">準備中...</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>最近轉譜紀錄</h2>
+        <div class="job-list" id="jobList">
+          <div style="font-size:13px;color:var(--muted);">尚無紀錄</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Column: Result Preview & Instant Re-score -->
+    <section>
+      <div class="card" id="resultCard">
+        <div class="empty-state" id="emptyState">
+          <h3>歡迎使用 music-to-sheet</h3>
+          <p>在左側拖曳鋼琴音檔（MP3 / WAV）或 Synthesia 影片，點擊「開始轉譜」即可產生雙手鋼琴譜。</p>
+          <p style="font-size:13px;">轉譜完成後，你可以在這裡直接預覽每一頁樂譜、下載 PDF／MusicXML，並免重跑 AI 秒速微調排版。</p>
+        </div>
+
+        <div id="jobDetail" style="display:none;">
+          <h2>
+            <span id="detailTitle">樂譜結果</span>
+            <span class="badge" id="detailBadge"></span>
+          </h2>
+
+          <div id="detailAlerts"></div>
+
+          <div class="metrics-grid" id="metricsGrid"></div>
+
+          <div class="downloads" id="downloadLinks"></div>
+
+          <div class="rescore-box" id="rescoreBox" style="display:none;">
+            <h3>
+              <span>快速微調排版（免重跑 AI，約 1–2 秒完成）</span>
+            </h3>
+            <div class="rescore-grid">
+              <div class="field" style="margin-top:0;">
+                <label for="rsQuantize">最小拍值</label>
+                <select id="rsQuantize">
+                  <option value="8">8 分音符</option>
+                  <option value="16">16 分音符</option>
+                  <option value="4">4 分音符</option>
+                </select>
+              </div>
+              <div class="field" style="margin-top:0;">
+                <label for="rsKey">強制調性（留空自動）</label>
+                <input type="text" id="rsKey" placeholder="自動" />
+              </div>
+              <div class="field" style="margin-top:0;">
+                <label for="rsMaxNotes">單手最多音數</label>
+                <select id="rsMaxNotes">
+                  <option value="3">3 音</option>
+                  <option value="4">4 音</option>
+                  <option value="5">5 音</option>
+                </select>
+              </div>
+              <div class="field" style="margin-top:0;">
+                <label for="rsMaxSpan">單手最大跨度（半音）</label>
+                <select id="rsMaxSpan">
+                  <option value="10">10（小七度）</option>
+                  <option value="12">12（八度，預設）</option>
+                  <option value="14">14（九度）</option>
+                </select>
+              </div>
+              <div class="field" style="margin-top:0;">
+                <label for="rsMod">自動偵測轉調</label>
+                <select id="rsMod">
+                  <option value="true">開啟</option>
+                  <option value="false">關閉（維持單一調）</option>
+                </select>
+              </div>
+              <div>
+                <button class="btn btn-secondary" id="rescoreBtn" style="width:100%;">立即重新排版</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="gallery" id="scoreGallery"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="lightbox" id="lightbox" onclick="this.style.display='none'">
+    <img id="lightboxImg" src="" alt="樂譜放大預覽" />
+  </div>
+
+  <script>
+    let selectedFileObj = null;
+    let currentJobId = null;
+    let pollTimer = null;
+
+    const dropzone = document.getElementById('dropzone');
+    const fileInput = document.getElementById('fileInput');
+    const selectedFileEl = document.getElementById('selectedFile');
+    const startBtn = document.getElementById('startBtn');
+    const progressWrap = document.getElementById('progressWrap');
+    const progressFill = document.getElementById('progressFill');
+    const progressText = document.getElementById('progressText');
+
+    function setFile(file) {
+      if (!file) return;
+      selectedFileObj = file;
+      selectedFileEl.textContent = `已選擇：${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
+      selectedFileEl.style.display = 'block';
+      const titleInput = document.getElementById('titleInput');
+      if (!titleInput.value.trim()) {
+        titleInput.value = file.name.replace(/\.[^.]+$/, '');
+      }
+      startBtn.disabled = false;
+    }
+
+    dropzone.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => setFile(e.target.files[0]));
+    dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
+    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+    dropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('dragover');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+        setFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    async function loadEnvStatus() {
+      try {
+        const res = await fetch('/api/status');
+        const data = await res.json();
+        const hw = data.hardware || {};
+        const chips = [];
+        chips.push(`<span class="chip ok">裝置：${(hw.device || 'cpu').toUpperCase()}</span>`);
+        chips.push(hw.has_ffmpeg
+          ? `<span class="chip ok">FFmpeg 就緒</span>`
+          : `<span class="chip warn">缺少 FFmpeg</span>`);
+        chips.push(hw.has_musescore
+          ? `<span class="chip ok">MuseScore 就緒</span>`
+          : `<span class="chip warn">缺少 MuseScore（僅輸出 MusicXML）</span>`);
+        chips.push(hw.has_transkun
+          ? `<span class="chip ok">Transkun 就緒</span>`
+          : `<span class="chip warn">未安裝 Transkun</span>`);
+        document.getElementById('envChips').innerHTML = chips.join('');
+      } catch (err) {
+        document.getElementById('envChips').innerHTML = `<span class="chip warn">無法讀取環境狀態</span>`;
+      }
+    }
+
+    async function loadJobList() {
+      const res = await fetch('/api/jobs');
+      const data = await res.json();
+      const list = document.getElementById('jobList');
+      const jobs = data.jobs || [];
+      if (!jobs.length) {
+        list.innerHTML = '<div style="font-size:13px;color:var(--muted);">尚無紀錄</div>';
+        return;
+      }
+      const statusLabels = { done: '完成', running: '處理中', error: '失敗', uploaded: '已上傳' };
+      list.innerHTML = jobs.map(j => `
+        <div class="job-item ${j.job_id === currentJobId ? 'active' : ''}" onclick="selectJob('${j.job_id}')">
+          <div style="min-width:0;">
+            <div class="name">${escapeHtml(j.title || j.filename)}</div>
+            <div class="meta">${escapeHtml(j.created_at || '')}</div>
+          </div>
+          <span class="badge ${j.status}">${statusLabels[j.status] || j.status}</span>
+        </div>
+      `).join('');
+    }
+
+    function escapeHtml(s) {
+      return String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+
+    async function selectJob(jobId) {
+      currentJobId = jobId;
+      const res = await fetch(`/api/jobs/${jobId}`);
+      if (!res.ok) return;
+      const job = await res.json();
+      renderJob(job);
+      loadJobList();
+      if (job.status === 'running') {
+        startPolling(jobId);
+      }
+    }
+
+    function startPolling(jobId) {
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(async () => {
+        const res = await fetch(`/api/jobs/${jobId}`);
+        if (!res.ok) return;
+        const job = await res.json();
+        if (currentJobId === jobId) {
+          renderJob(job);
+        }
+        if (job.status !== 'running') {
+          clearInterval(pollTimer);
+          pollTimer = null;
+          startBtn.disabled = !selectedFileObj;
+          document.getElementById('rescoreBtn').disabled = false;
+          loadJobList();
+        }
+      }, 1000);
+    }
+
+    function renderJob(job) {
+      document.getElementById('emptyState').style.display = 'none';
+      document.getElementById('jobDetail').style.display = 'block';
+      document.getElementById('detailTitle').textContent = job.title || job.filename;
+
+      const statusLabels = { done: '已完成', running: '處理中...', error: '發生錯誤', uploaded: '已上傳' };
+      const badge = document.getElementById('detailBadge');
+      badge.className = `badge ${job.status}`;
+      badge.textContent = statusLabels[job.status] || job.status;
+
+      // Progress bar
+      if (job.status === 'running') {
+        progressWrap.style.display = 'block';
+        progressFill.style.width = `${job.progress || 10}%`;
+        progressText.textContent = `${job.progress || 10}% — ${job.message || ''}`;
+      } else if (job.status === 'done') {
+        progressWrap.style.display = 'block';
+        progressFill.style.width = '100%';
+        progressText.textContent = job.message || '完成';
+      } else if (job.status === 'error') {
+        progressWrap.style.display = 'none';
+      }
+
+      // Alerts
+      const alerts = [];
+      if (job.error) {
+        alerts.push(`<div class="alert err"><strong>錯誤：</strong>${escapeHtml(job.error)}</div>`);
+      }
+      const qa = job.qa_report || {};
+      if (qa.warnings && qa.warnings.length) {
+        alerts.push(`<div class="alert warn"><strong>提示：</strong>${qa.warnings.map(escapeHtml).join('；')}</div>`);
+      }
+      document.getElementById('detailAlerts').innerHTML = alerts.join('');
+
+      // Metrics
+      const an = job.analysis || {};
+      const st = job.score_stats || {};
+      const metrics = [];
+      if (st.key_changes && st.key_changes.length > 1) {
+        const seq = st.key_changes.map(k => k.label).join(' → ');
+        metrics.push({ k: '偵測調性（含轉調）', v: seq });
+      } else if (st.key_label || an.recommended_key) {
+        metrics.push({ k: '偵測調性', v: st.key_label || an.recommended_key });
+      }
+      if (an.bpm) metrics.push({ k: '速度 / 拍號', v: `${Math.round(an.bpm)} BPM · ${an.meter || '4/4'}` });
+      if (an.note_count != null) metrics.push({ k: '總音符數', v: `${an.note_count} 音` });
+      if (qa.accidental_density != null) metrics.push({ k: '臨時記號比例', v: `${(qa.accidental_density * 100).toFixed(1)}%` });
+      if (qa.wide_span_chords != null) metrics.push({ k: '超寬跨度和弦', v: `${qa.wide_span_chords} 個` });
+      document.getElementById('metricsGrid').innerHTML = metrics.map(m => `
+        <div class="metric"><div class="k">${escapeHtml(m.k)}</div><div class="v">${escapeHtml(m.v)}</div></div>
+      `).join('');
+
+      // Downloads
+      const files = job.files || [];
+      document.getElementById('downloadLinks').innerHTML = files.map(f => {
+        const cls = f.name === 'score.pdf' ? 'btn btn-dl-primary' : 'btn btn-secondary';
+        return `<a class="${cls}" href="${f.url}" download>${escapeHtml(f.label)}</a>`;
+      }).join('');
+
+      // Instant re-score box
+      const rescoreBox = document.getElementById('rescoreBox');
+      if (job.has_midi && job.status !== 'running') {
+        rescoreBox.style.display = 'block';
+        const p = job.params || {};
+        document.getElementById('rsQuantize').value = String(p.quantize || 8);
+        document.getElementById('rsKey').value = p.key_override || '';
+        document.getElementById('rsMaxNotes').value = String(p.max_hand_notes || 4);
+        document.getElementById('rsMaxSpan').value = String(p.max_hand_span || 12);
+        document.getElementById('rsMod').value = p.detect_modulations === false ? 'false' : 'true';
+      } else {
+        rescoreBox.style.display = 'none';
+      }
+
+      // Gallery
+      const pages = job.png_pages || [];
+      const gallery = document.getElementById('scoreGallery');
+      if (pages.length) {
+        const bust = Date.now();
+        gallery.innerHTML = pages.map((url, idx) => `
+          <div class="page-card" onclick="openLightbox('${url}?t=${bust}')">
+            <img src="${url}?t=${bust}" alt="第 ${idx + 1} 頁" loading="lazy" />
+            <div class="cap">第 ${idx + 1} 頁（點擊放大）</div>
+          </div>
+        `).join('');
+      } else if (job.status === 'done') {
+        gallery.innerHTML = `<div style="font-size:13px;color:var(--muted);">目前無 PNG 預覽頁（若尚未安裝 MuseScore，可下載上方 MusicXML 檔開啟）。</div>`;
+      } else {
+        gallery.innerHTML = '';
+      }
+    }
+
+    function openLightbox(src) {
+      document.getElementById('lightboxImg').src = src;
+      document.getElementById('lightbox').style.display = 'flex';
+    }
+
+    startBtn.addEventListener('click', async () => {
+      if (!selectedFileObj) return;
+      startBtn.disabled = true;
+      progressWrap.style.display = 'block';
+      progressFill.style.width = '5%';
+      progressText.textContent = '正在上傳檔案...';
+
+      try {
+        const upRes = await fetch(`/api/upload?filename=${encodeURIComponent(selectedFileObj.name)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/octet-stream' },
+          body: selectedFileObj,
+        });
+        const upData = await upRes.json();
+        if (!upRes.ok) throw new Error(upData.error || '上傳失敗');
+
+        currentJobId = upData.job_id;
+        const payload = {
+          title: document.getElementById('titleInput').value.trim() || null,
+          quantize: Number(document.getElementById('quantizeSelect').value),
+          max_hand_notes: Number(document.getElementById('maxHandNotes').value),
+          max_hand_span: 12,
+          detect_modulations: document.getElementById('detectModulations').checked,
+          video_mode: document.getElementById('videoMode').value,
+          device: document.getElementById('deviceSelect').value,
+          key_override: document.getElementById('keyOverride').value.trim() || null,
+          meter_override: document.getElementById('meterOverride').value.trim() || null,
+          start_sec: document.getElementById('startSec').value || null,
+          end_sec: document.getElementById('endSec').value || null,
+        };
+
+        const runRes = await fetch(`/api/jobs/${currentJobId}/run`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const runData = await runRes.json();
+        if (!runRes.ok) throw new Error(runData.error || '啟動轉譜失敗');
+
+        renderJob(runData);
+        loadJobList();
+        startPolling(currentJobId);
+      } catch (err) {
+        alert(err.message || String(err));
+        startBtn.disabled = false;
+        progressWrap.style.display = 'none';
+      }
+    });
+
+    document.getElementById('rescoreBtn').addEventListener('click', async () => {
+      if (!currentJobId) return;
+      const btn = document.getElementById('rescoreBtn');
+      btn.disabled = true;
+      try {
+        const payload = {
+          quantize: Number(document.getElementById('rsQuantize').value),
+          key_override: document.getElementById('rsKey').value.trim() || null,
+          max_hand_notes: Number(document.getElementById('rsMaxNotes').value),
+          max_hand_span: Number(document.getElementById('rsMaxSpan').value),
+          detect_modulations: document.getElementById('rsMod').value === 'true',
+        };
+        const res = await fetch(`/api/jobs/${currentJobId}/rescore`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || '重新排版失敗');
+        renderJob(data);
+        startPolling(currentJobId);
+      } catch (err) {
+        alert(err.message || String(err));
+        btn.disabled = false;
+      }
+    });
+
+    loadEnvStatus();
+    loadJobList();
+  </script>
+</body>
+</html>

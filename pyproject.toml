@@ -42,6 +42,9 @@ sheet-convert = "sheet_song_convert.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+sheet_song_convert = ["web/*.html"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"

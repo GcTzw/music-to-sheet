@@ -136,7 +136,14 @@ else
   echo "=== [5/5] Skipped tests (--skip-tests) ==="
 fi
 
+if [[ -f "${REPO_ROOT}/start_gui.command" ]]; then
+  chmod +x "${REPO_ROOT}/start_gui.command"
+fi
+
 echo ""
-echo "Setup complete! Run:"
+echo "Setup complete! Launch the Web GUI (double-click start_gui.command or run):"
+echo "  \"${VENV_DIR}/bin/sheet-convert\" ui"
+echo ""
+echo "Or convert via CLI:"
 echo "  source \"${VENV_DIR}/bin/activate\""
 echo "  sheet-convert run <path/to/piano.mp3> -o ./output --quantize 8 --require-musescore"

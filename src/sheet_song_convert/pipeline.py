@@ -326,6 +326,8 @@ def run_full_pipeline(
     pickup_beats: float | None = None,
     split_bias: float = 0.0,
     detect_modulations: bool | None = None,
+    max_hand_notes: int = 4,
+    max_hand_span: int = 12,
     start_sec: float | None = None,
     end_sec: float | None = None,
     title: str | None = None,
@@ -360,6 +362,8 @@ def run_full_pipeline(
         split_bias=split_bias,
         filter_video_noise=filter_video_noise,
         detect_modulations=detect_modulations,
+        max_hand_notes=max_hand_notes,
+        max_hand_span=max_hand_span,
         title=title or input_path.stem,
     )
     return run_render(work_dir=output_dir, output_dir=output_dir, require_musescore=require_musescore)
