@@ -115,10 +115,23 @@ class QAReport:
 
 
 def save_json(obj: Any, path: Path) -> None:
-    """Write dataclass or dict to UTF-8 formatted JSON."""
+    """Atomically write dataclass or dict to UTF-8 formatted JSON."""
+    import os
+    import uuid
+
     path.parent.mkdir(parents=True, exist_ok=True)
     data = asdict(obj) if hasattr(obj, "__dataclass_fields__") else obj
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    text = json.dumps(data, ensure_ascii=False, indent=2)
+    tmp_path = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        tmp_path.write_text(text, encoding="utf-8")
+        os.replace(tmp_path, path)
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
 
 
 def load_json(path: Path) -> dict[str, Any]:

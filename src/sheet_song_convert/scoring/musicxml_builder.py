@@ -15,10 +15,12 @@ from pathlib import Path
 from typing import Any
 import xml.etree.ElementTree as ET
 
-from ..models import BeatGrid, NoteEvent
+from ..models import BeatGrid, NoteEvent, save_json
 from .beats import parse_meter
 from .hand_split import split_hands_dp
 from .key_analysis import parse_key_spec, spell_pitch
+
+_STEP_TO_DIATONIC = {"C": 0, "D": 1, "E": 2, "F": 3, "G": 4, "A": 5, "B": 6}
 
 # Divisions per quarter note (12 supports 16th=3, 8th=6, dotted-8th=9, quarter=12, half=24, whole=48, triplet-8th=4)
 DIVISIONS = 12
@@ -45,6 +47,8 @@ class QuantizedNote:
     start_tick: int
     end_tick: int
     hand: str  # "right" | "left"
+    source_start: float = 0.0
+    source_end: float = 0.0
 
 
 def _sec_to_beat(t: float, beat_grid: BeatGrid) -> float:
@@ -69,6 +73,24 @@ def _sec_to_beat(t: float, beat_grid: BeatGrid) -> float:
             hi = mid
     span = max(1e-6, beats[hi] - beats[lo])
     return lo + (t - beats[lo]) / span
+
+
+def _beat_to_sec(beat: float, beat_grid: BeatGrid) -> float:
+    """Inverse of `_sec_to_beat`: map continuous beat index back to audio seconds."""
+    beats = beat_grid.beats
+    beat_sec = 60.0 / max(20.0, beat_grid.bpm)
+    if len(beats) < 2:
+        return max(0.0, beat * beat_sec)
+
+    if beat <= 0.0:
+        return max(0.0, beats[0] + beat * beat_sec)
+    last_idx = len(beats) - 1
+    if beat >= last_idx:
+        return beats[-1] + (beat - last_idx) * beat_sec
+
+    lo = int(beat)
+    frac = beat - lo
+    return beats[lo] + frac * (beats[lo + 1] - beats[lo])
 
 
 def quantize_notes(
@@ -100,6 +122,8 @@ def quantize_notes(
                 start_tick=s_tick,
                 end_tick=e_tick,
                 hand=n.hand or ("right" if n.pitch >= 60 else "left"),
+                source_start=float(n.start),
+                source_end=float(n.end),
             )
         )
 
@@ -567,6 +591,88 @@ def build_grand_staff_musicxml(
     )
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(xml_full, encoding="utf-8")
+
+    # Build real-time audio-synced timeline JSON for interactive GUI playhead & note highlighting
+    pickup_ticks = int(round(pickup_beats * DIVISIONS))
+    timeline_measures: list[dict[str, Any]] = []
+    for m_idx in range(num_measures):
+        bar_num = m_idx + 1
+        bar_start_tick = m_idx * measure_ticks
+        bar_end_tick = bar_start_tick + measure_ticks
+        active_seg = measure_key_map.get(bar_num, first_seg)
+        m_start_sec = _beat_to_sec((bar_start_tick - pickup_ticks) / float(DIVISIONS), active_grid)
+        m_end_sec = _beat_to_sec((bar_end_tick - pickup_ticks) / float(DIVISIONS), active_grid)
+        timeline_measures.append(
+            {
+                "number": bar_num,
+                "start_tick": bar_start_tick,
+                "end_tick": bar_end_tick,
+                "start_sec": round(m_start_sec, 4),
+                "end_sec": round(max(m_start_sec + 0.05, m_end_sec), 4),
+                "key_label": active_seg.label,
+                "fifths": active_seg.fifths,
+                "mode": active_seg.mode,
+                "is_key_change": (m_idx == 0 or bar_num == active_seg.start_measure),
+            }
+        )
+
+    timeline_notes: list[dict[str, Any]] = []
+    for q in qnotes:
+        bar_num = min(num_measures, max(1, (q.start_tick // measure_ticks) + 1))
+        seg = measure_key_map.get(bar_num, first_seg)
+        step, alter, octave = spell_pitch(q.pitch, seg.tonic, seg.mode)
+        acc_str = "#" if alter == 1 else ("b" if alter == -1 else "")
+        diatonic = octave * 7 + _STEP_TO_DIATONIC[step]
+
+        grid_start_sec = _beat_to_sec((q.start_tick - pickup_ticks) / float(DIVISIONS), active_grid)
+        grid_end_sec = _beat_to_sec((q.end_tick - pickup_ticks) / float(DIVISIONS), active_grid)
+        if q.source_end > q.source_start:
+            audio_start = q.source_start
+            # Cap overly long pedal tails near the cleaned score duration while keeping >=120ms visual flash
+            audio_end = min(q.source_end, max(q.source_start + 0.12, grid_end_sec + 0.05))
+        else:
+            audio_start = grid_start_sec
+            audio_end = max(grid_start_sec + 0.12, grid_end_sec)
+
+        beat_in_bar = ((q.start_tick % measure_ticks) / float(DIVISIONS)) + 1.0
+        timeline_notes.append(
+            {
+                "pitch": q.pitch,
+                "hand": q.hand,
+                "step": step,
+                "alter": alter,
+                "octave": octave,
+                "diatonic": diatonic,
+                "name": f"{step}{acc_str}{octave}",
+                "measure": bar_num,
+                "start_tick": q.start_tick,
+                "end_tick": q.end_tick,
+                "beat_in_measure": round(beat_in_bar, 2),
+                "start_sec": round(grid_start_sec, 4),
+                "end_sec": round(max(grid_start_sec + 0.05, grid_end_sec), 4),
+                "audio_start": round(audio_start, 4),
+                "audio_end": round(max(audio_start + 0.08, audio_end), 4),
+            }
+        )
+
+    duration_sec = max(
+        (m["end_sec"] for m in timeline_measures),
+        default=0.0,
+    )
+    timeline_payload = {
+        "version": 1,
+        "title": title,
+        "meter": active_grid.meter,
+        "beats_per_measure": round(measure_ticks / float(DIVISIONS), 3),
+        "bpm": active_grid.bpm,
+        "grid_mode": rubato_stats["grid_mode"],
+        "measure_ticks": measure_ticks,
+        "divisions": DIVISIONS,
+        "duration_sec": round(duration_sec, 4),
+        "measures": timeline_measures,
+        "notes": timeline_notes,
+    }
+    save_json(timeline_payload, output_path.parent / "score_timeline.json")
 
     # Compute structural metrics for QA
     short_notes = sum(1 for q in qnotes if (q.end_tick - q.start_tick) < 3)

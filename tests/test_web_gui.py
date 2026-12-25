@@ -49,6 +49,9 @@ class TestWebGUI(unittest.TestCase):
             html = resp.read().decode("utf-8")
             self.assertIn("music-to-sheet", html)
             self.assertIn("快速微調排版", html)
+            self.assertIn("liveScoreCanvas", html)
+            self.assertIn("livePianoCanvas", html)
+            self.assertIn("playbackRateSelect", html)
 
         status, body = _http_json(f"{self.base_url}/api/status")
         self.assertEqual(status, 200)
@@ -94,6 +97,18 @@ class TestWebGUI(unittest.TestCase):
         self.assertTrue(job["has_midi"])
         self.assertIsNotNone(job["analysis"])
         self.assertIsNotNone(job["qa_report"])
+        self.assertIsNotNone(job.get("timeline_url"))
+
+        # 2.5 Verify score_timeline.json for live playhead
+        tl_status, tl = _http_json(f"{self.base_url}{job['timeline_url']}")
+        self.assertEqual(tl_status, 200)
+        self.assertGreaterEqual(len(tl["measures"]), 1)
+        self.assertEqual(len(tl["notes"]), 5)
+        for n in tl["notes"]:
+            self.assertIn(n["hand"], ("right", "left"))
+            self.assertGreater(n["audio_end"], n["audio_start"])
+            self.assertIn("diatonic", n)
+            self.assertIn("name", n)
 
         # 3. Download MusicXML
         with urllib.request.urlopen(f"{self.base_url}/api/jobs/{job_id}/files/score.musicxml", timeout=5) as resp:
@@ -112,6 +127,11 @@ class TestWebGUI(unittest.TestCase):
         rescored = self._wait_done(job_id)
         self.assertEqual(rescored["status"], "done", msg=rescored.get("error"))
         self.assertEqual(rescored["score_stats"]["key_label"], "G Major")
+
+        # Verify timeline updates to match rescored key signature
+        _, tl2 = _http_json(f"{self.base_url}{rescored['timeline_url']}")
+        self.assertEqual(tl2["measures"][0]["key_label"], "G Major")
+        self.assertEqual(tl2["measures"][0]["fifths"], 1)
 
     def test_gui_blocks_path_traversal(self) -> None:
         for bad_url in [

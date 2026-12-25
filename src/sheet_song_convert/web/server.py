@@ -53,6 +53,15 @@ def _resolve_job_file(job_dir: Path, filename: str) -> Path | None:
     return target
 
 
+def _try_load_json(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    try:
+        return load_json(path)
+    except Exception:
+        return None
+
+
 class JobManager:
     """Thread-safe manager for transcription & instant re-scoring jobs."""
 
@@ -134,9 +143,9 @@ class JobManager:
             return None
 
         job_dir = self.work_root / job_id
-        analysis = load_json(job_dir / "analysis.json") if (job_dir / "analysis.json").exists() else None
-        qa_report = load_json(job_dir / "qa_report.json") if (job_dir / "qa_report.json").exists() else None
-        score_stats = load_json(job_dir / "score_stats.json") if (job_dir / "score_stats.json").exists() else None
+        analysis = _try_load_json(job_dir / "analysis.json")
+        qa_report = _try_load_json(job_dir / "qa_report.json")
+        score_stats = _try_load_json(job_dir / "score_stats.json")
 
         png_pages: list[str] = []
         if job_dir.exists():
@@ -166,9 +175,13 @@ class JobManager:
                 )
 
         comp_wav = job_dir / "comparison.wav"
+        timeline_json = job_dir / "score_timeline.json"
         base["has_midi"] = (job_dir / "performance.mid").exists()
         base["comparison_wav_url"] = (
             f"/api/jobs/{job_id}/files/comparison.wav" if comp_wav.exists() else None
+        )
+        base["timeline_url"] = (
+            f"/api/jobs/{job_id}/files/score_timeline.json" if timeline_json.exists() else None
         )
         base["analysis"] = analysis
         base["qa_report"] = qa_report
