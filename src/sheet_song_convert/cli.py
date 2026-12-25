@@ -70,7 +70,7 @@ def synthesia(
 
 
 @main.command()
-@click.argument("input_path", type=click.Path(exists=True, path_type=Path))
+@click.argument("input_path", type=str)
 @click.option("--work-dir", type=click.Path(path_type=Path), default=Path("work"), show_default=True)
 @click.option(
     "--engine",
@@ -95,10 +95,11 @@ def synthesia(
 @click.option("--left-color", type=str, default=None)
 @click.option("--right-color", type=str, default=None)
 @click.option("--filter-video-noise", is_flag=True, default=False, help="Drop audio notes not seen on Synthesia keys.")
-@click.option("--start", "start_sec", type=float, default=None, help="Optional trim start (seconds).")
-@click.option("--end", "end_sec", type=float, default=None, help="Optional trim end (seconds).")
+@click.option("--start", "start_sec", type=str, default=None, help="Optional trim start (seconds or MM:SS).")
+@click.option("--end", "end_sec", type=str, default=None, help="Optional trim end (seconds or MM:SS).")
+@click.option("--cookies-from-browser", type=str, default=None, help="Browser name for YouTube cookies (e.g. chrome, edge).")
 def extract(
-    input_path: Path,
+    input_path: str,
     work_dir: Path,
     engine: str,
     profile: str,
@@ -108,10 +109,11 @@ def extract(
     left_color: str | None,
     right_color: str | None,
     filter_video_noise: bool,
-    start_sec: float | None,
-    end_sec: float | None,
+    start_sec: str | None,
+    end_sec: str | None,
+    cookies_from_browser: str | None,
 ) -> None:
-    """Extract audio (and optional Synthesia hand priors), transcribe to MIDI, and analyze key/tempo."""
+    """Extract audio (and optional Synthesia hand priors) from local file or YouTube URL."""
     res = run_extract(
         input_path=input_path,
         work_dir=work_dir,
@@ -125,6 +127,7 @@ def extract(
         filter_video_noise=filter_video_noise,
         start_sec=start_sec,
         end_sec=end_sec,
+        cookies_from_browser=cookies_from_browser,
     )
     click.echo(json.dumps(asdict(res), ensure_ascii=False, indent=2))
 
@@ -193,7 +196,7 @@ def render(work_dir: Path, output_dir: Path | None, require_musescore: bool) -> 
 
 
 @main.command()
-@click.argument("input_path", type=click.Path(exists=True, path_type=Path))
+@click.argument("input_path", type=str)
 @click.option("-o", "--output-dir", type=click.Path(path_type=Path), default=Path("output"), show_default=True)
 @click.option(
     "--engine",
@@ -232,12 +235,13 @@ def render(work_dir: Path, output_dir: Path | None, require_musescore: bool) -> 
 )
 @click.option("--max-hand-notes", type=int, default=4, show_default=True, help="Max simultaneous notes per hand.")
 @click.option("--max-hand-span", type=int, default=12, show_default=True, help="Max single-hand chord span in semitones.")
-@click.option("--start", "start_sec", type=float, default=None)
-@click.option("--end", "end_sec", type=float, default=None)
+@click.option("--start", "start_sec", type=str, default=None, help="Optional trim start (seconds or MM:SS).")
+@click.option("--end", "end_sec", type=str, default=None, help="Optional trim end (seconds or MM:SS).")
+@click.option("--cookies-from-browser", type=str, default=None, help="Browser name for YouTube cookies (e.g. chrome, edge).")
 @click.option("--title", type=str, default=None)
 @click.option("--require-musescore", is_flag=True, default=False)
 def run(
-    input_path: Path,
+    input_path: str,
     output_dir: Path,
     engine: str,
     profile: str,
@@ -256,12 +260,13 @@ def run(
     detect_modulations: bool | None,
     max_hand_notes: int,
     max_hand_span: int,
-    start_sec: float | None,
-    end_sec: float | None,
+    start_sec: str | None,
+    end_sec: str | None,
+    cookies_from_browser: str | None,
     title: str | None,
     require_musescore: bool,
 ) -> None:
-    """One-shot standalone pipeline: audio/video/MIDI -> two-hand grand staff sheet music."""
+    """One-shot standalone pipeline: audio/video/YouTube/MIDI -> two-hand grand staff sheet music."""
     report = run_full_pipeline(
         input_path=input_path,
         output_dir=output_dir,
@@ -284,6 +289,7 @@ def run(
         max_hand_span=max_hand_span,
         start_sec=start_sec,
         end_sec=end_sec,
+        cookies_from_browser=cookies_from_browser,
         title=title,
         require_musescore=require_musescore,
     )
