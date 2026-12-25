@@ -310,23 +310,11 @@ def build_grand_staff_musicxml(
 
     work_el = ET.SubElement(root, "work")
     ET.SubElement(work_el, "work-title").text = title
+    ET.SubElement(root, "movement-title").text = title
 
     ident_el = ET.SubElement(root, "identification")
     encoding_el = ET.SubElement(ident_el, "encoding")
     ET.SubElement(encoding_el, "software").text = "sheet-song-convert"
-
-    # Explicit header credits: title + Key (Major/Minor)
-    credit_title = ET.SubElement(root, "credit", {"page": "1"})
-    ET.SubElement(credit_title, "credit-type").text = "title"
-    ET.SubElement(credit_title, "credit-words", {"justify": "center", "valign": "top", "font-size": "22"}).text = title
-
-    credit_key = ET.SubElement(root, "credit", {"page": "1"})
-    ET.SubElement(credit_key, "credit-type").text = "subtitle"
-    ET.SubElement(
-        credit_key,
-        "credit-words",
-        {"justify": "center", "valign": "top", "font-size": "13"},
-    ).text = f"Key: {key_display}"
 
     part_list = ET.SubElement(root, "part-list")
     score_part = ET.SubElement(part_list, "score-part", {"id": "P1"})
