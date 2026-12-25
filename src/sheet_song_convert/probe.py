@@ -105,31 +105,51 @@ def _sample_video_frames(
     duration_sec: float | None,
     num_frames: int = 4,
 ) -> list[str]:
-    ffmpeg = shutil.which("ffmpeg")
-    if not ffmpeg:
-        return []
     frames_dir.mkdir(parents=True, exist_ok=True)
     dur = duration_sec if duration_sec and duration_sec > 1.0 else 10.0
     timestamps = [dur * frac for frac in (0.15, 0.38, 0.62, 0.82)][:num_frames]
     sampled: list[str] = []
-    for idx, ts in enumerate(timestamps, start=1):
-        out_png = frames_dir / f"frame_{idx:02d}.png"
-        cmd = [
-            ffmpeg,
-            "-y",
-            "-ss",
-            f"{ts:.2f}",
-            "-i",
-            str(input_path),
-            "-frames:v",
-            "1",
-            "-q:v",
-            "2",
-            str(out_png),
-        ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-        if proc.returncode == 0 and out_png.exists():
-            sampled.append(str(out_png))
+
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg:
+        for idx, ts in enumerate(timestamps, start=1):
+            out_png = frames_dir / f"frame_{idx:02d}.png"
+            cmd = [
+                ffmpeg,
+                "-y",
+                "-ss",
+                f"{ts:.2f}",
+                "-i",
+                str(input_path),
+                "-frames:v",
+                "1",
+                "-q:v",
+                "2",
+                str(out_png),
+            ]
+            proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            if proc.returncode == 0 and out_png.exists():
+                sampled.append(str(out_png))
+        return sampled
+
+    if importlib.util.find_spec("av") is not None:
+        import av
+
+        container = av.open(str(input_path))
+        try:
+            if not container.streams.video:
+                return []
+            stream = container.streams.video[0]
+            all_frames = list(container.decode(video=0))
+            if not all_frames:
+                return []
+            for idx, frac in enumerate((0.15, 0.38, 0.62, 0.82)[:num_frames], start=1):
+                f_idx = min(len(all_frames) - 1, int(len(all_frames) * frac))
+                out_png = frames_dir / f"frame_{idx:02d}.png"
+                all_frames[f_idx].to_image().convert("RGB").save(out_png)
+                sampled.append(str(out_png))
+        finally:
+            container.close()
     return sampled
 
 

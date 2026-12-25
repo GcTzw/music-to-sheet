@@ -46,6 +46,8 @@ pip install -e ".[cpu-fast]"
 sheet-convert run path/to/piano.wav -o ./output
 # 或指定純 CPU 快速模式
 sheet-convert run path/to/piano.mp4 -o ./output --profile cpu-fast
+# Synthesia 瀑布流影片（自動偵測鍵盤與雙色左右手，並可過濾音訊泛音雜訊）
+sheet-convert run path/to/synthesia.mp4 -o ./output --video-mode synthesia --filter-video-noise
 ```
 
 ### 原子化子命令（供進階調整或 AI Skill 呼叫）
@@ -53,8 +55,11 @@ sheet-convert run path/to/piano.mp4 -o ./output --profile cpu-fast
 # 1. 媒體勘查與影格取樣
 sheet-convert probe input.mp4 --work-dir ./work
 
-# 2. 音訊抽取、AMT 轉 MIDI 與音樂分析（產出 performance.mid 與 analysis.json）
-sheet-convert extract input.mp4 --work-dir ./work --profile accurate
+# 1.5（選配）單獨執行 Synthesia 88 鍵偵測與雙色音條追蹤（輸出 keyboard_debug.png 與 video_priors.json）
+sheet-convert synthesia input.mp4 --work-dir ./work --left-color blue --right-color green
+
+# 2. 音訊抽取、AMT 轉 MIDI、影像融合與音樂分析（產出 performance.mid 與 analysis.json）
+sheet-convert extract input.mp4 --work-dir ./work --profile accurate --video-mode auto
 
 # 3. 定調、雙手分軌、MusicXML 建構與記號清洗
 sheet-convert score --work-dir ./work --key "A minor" --meter "4/4" --quantize 16

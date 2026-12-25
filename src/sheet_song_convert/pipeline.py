@@ -7,13 +7,69 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
-from .midi_io import read_midi_notes
+from .midi_io import read_midi_notes, write_midi_notes
 from .models import AnalysisResult, BeatGrid, QAReport, load_json, save_json
 from .preprocess import extract_audio_wav
-from .probe import MIDI_EXTENSIONS, detect_hardware, probe_media
+from .probe import MIDI_EXTENSIONS, VIDEO_EXTENSIONS, detect_hardware, probe_media
 from .render import evaluate_qa, render_with_musescore
 from .scoring import analyze_key, build_grand_staff_musicxml, detect_beats
 from .transcribe import transcribe_audio
+from .video import (
+    SynthesiaResult,
+    analyze_synthesia_video,
+    fuse_audio_and_video,
+    is_synthesia_frame,
+    parse_roi_string,
+)
+from .video.fusion import load_video_priors
+
+
+def _auto_detect_synthesia(input_path: Path, work_dir: Path) -> bool:
+    """Check whether a video input appears to be a Synthesia falling-notes video."""
+    probe_json = work_dir / "probe.json"
+    frames: list[Path] = []
+    if probe_json.exists():
+        pdata = load_json(probe_json)
+        frames = [Path(p) for p in pdata.get("sampled_frames", []) if Path(p).exists()]
+    if frames:
+        hits = sum(1 for fp in frames if is_synthesia_frame(fp)[0])
+        return hits >= max(1, (len(frames) + 1) // 2)
+
+    # Fallback: check first frame directly via PyAV/OpenCV
+    try:
+        from .video.synthesia import _iter_video_frames
+
+        _fps, it = _iter_video_frames(input_path, max_fps=5.0)
+        for _ts, img in it:
+            ok, _conf = is_synthesia_frame(img)
+            return ok
+    except Exception:
+        return False
+    return False
+
+
+def run_synthesia(
+    video_path: Path,
+    work_dir: Path,
+    keyboard_roi: str | None = None,
+    left_color: str | None = None,
+    right_color: str | None = None,
+    start_sec: float | None = None,
+    end_sec: float | None = None,
+    max_fps: float = 30.0,
+) -> SynthesiaResult:
+    """Run Synthesia keyboard detection & dual-color falling-notes tracking."""
+    roi_tuple = parse_roi_string(keyboard_roi) if keyboard_roi else None
+    return analyze_synthesia_video(
+        video_path=video_path,
+        work_dir=work_dir,
+        keyboard_roi=roi_tuple,
+        left_color=left_color,
+        right_color=right_color,
+        start_sec=start_sec,
+        end_sec=end_sec,
+        max_fps=max_fps,
+    )
 
 
 def run_extract(
@@ -22,37 +78,94 @@ def run_extract(
     engine: str = "auto",
     profile: str = "accurate",
     device: str = "auto",
+    video_mode: str = "auto",
+    keyboard_roi: str | None = None,
+    left_color: str | None = None,
+    right_color: str | None = None,
+    filter_video_noise: bool = False,
     start_sec: float | None = None,
     end_sec: float | None = None,
 ) -> AnalysisResult:
-    """Extract normalized audio, transcribe to performance MIDI, and run music theory analysis."""
+    """Extract audio/video priors, transcribe to MIDI, fuse hands, and analyze key/tempo."""
     input_path = input_path.resolve()
     work_dir = work_dir.resolve()
     work_dir.mkdir(parents=True, exist_ok=True)
 
     midi_path = work_dir / "performance.mid"
     wav_path: Path | None = None
+    is_video = input_path.suffix.lower() in VIDEO_EXTENSIONS
+
+    # Determine whether to run Synthesia visual extraction
+    use_synthesia = False
+    if video_mode == "synthesia":
+        use_synthesia = True
+    elif video_mode == "auto" and is_video:
+        use_synthesia = _auto_detect_synthesia(input_path, work_dir)
+
+    video_events = []
+    synthesia_summary: dict[str, Any] | None = None
+    if use_synthesia:
+        syn_res = run_synthesia(
+            video_path=input_path,
+            work_dir=work_dir,
+            keyboard_roi=keyboard_roi,
+            left_color=left_color,
+            right_color=right_color,
+            start_sec=start_sec,
+            end_sec=end_sec,
+        )
+        video_events = syn_res.events
+        synthesia_summary = {
+            "enabled": True,
+            "event_count": syn_res.event_count,
+            "left_count": syn_res.left_count,
+            "right_count": syn_res.right_count,
+            "left_hue": syn_res.left_hue,
+            "right_hue": syn_res.right_hue,
+            "debug_image": syn_res.debug_image,
+            "layout": syn_res.layout,
+        }
 
     if input_path.suffix.lower() in MIDI_EXTENSIONS:
         shutil.copy2(input_path, midi_path)
         engine_used = "midi_passthrough"
+        notes, midi_bpm = read_midi_notes(midi_path)
     else:
         wav_path = extract_audio_wav(
             input_path=input_path,
             output_wav=work_dir / "audio.wav",
             start_sec=start_sec,
             end_sec=end_sec,
+            allow_missing_audio=use_synthesia,
         )
-        tx_res = transcribe_audio(
-            wav_path=wav_path,
-            output_midi=midi_path,
-            engine=engine,
-            profile=profile,
-            device=device,
-        )
-        engine_used = tx_res.engine_name
+        if wav_path is not None:
+            tx_res = transcribe_audio(
+                wav_path=wav_path,
+                output_midi=midi_path,
+                engine=engine,
+                profile=profile,
+                device=device,
+            )
+            engine_used = tx_res.engine_name
+            notes, midi_bpm = read_midi_notes(midi_path)
+        else:
+            # Silent Synthesia video fallback
+            engine_used = "synthesia_visual_only"
+            notes = []
+            midi_bpm = 120.0
 
-    notes, midi_bpm = read_midi_notes(midi_path)
+    # Fuse audio notes with Synthesia visual priors when available
+    fusion_stats: dict[str, Any] = {"fusion_mode": "audio_only"}
+    if video_events:
+        notes, fusion_stats = fuse_audio_and_video(
+            audio_notes=notes,
+            video_events=video_events,
+            filter_unmatched=filter_video_noise,
+        )
+        # Ensure performance.mid exists even for silent Synthesia fallback
+        if wav_path is None:
+            write_midi_notes(notes, midi_path, bpm=midi_bpm)
+
     resolved_device = detect_hardware()["device"] if device == "auto" else device
     beat_grid = detect_beats(
         wav_path=wav_path,
@@ -63,6 +176,10 @@ def run_extract(
     save_json(beat_grid, work_dir / "beat_grid.json")
 
     candidates, evidence = analyze_key(notes)
+    if synthesia_summary:
+        evidence["synthesia"] = synthesia_summary
+    evidence["fusion"] = fusion_stats
+
     pitches = [n.pitch for n in notes]
     duration_sec = round(max((n.end for n in notes), default=0.0), 3)
 
@@ -95,15 +212,27 @@ def run_score(
     min_note_ms: float = 60.0,
     pickup_beats: float | None = None,
     split_bias: float = 0.0,
+    filter_video_noise: bool = False,
     title: str = "Piano Transcription",
 ) -> tuple[Path, dict[str, Any]]:
-    """Build clean two-hand grand staff MusicXML from extracted MIDI + beat grid."""
+    """Build clean two-hand grand staff MusicXML from extracted MIDI + optional video priors."""
     work_dir = work_dir.resolve()
     midi_path = work_dir / "performance.mid"
     if not midi_path.exists():
         raise FileNotFoundError(f"Missing {midi_path}. Run `sheet-convert extract` first.")
 
     notes, midi_bpm = read_midi_notes(midi_path)
+
+    # Re-apply Synthesia visual hand priors if present in work_dir
+    priors_path = work_dir / "video_priors.json"
+    if priors_path.exists():
+        video_events = load_video_priors(priors_path)
+        if video_events:
+            notes, _fusion_stats = fuse_audio_and_video(
+                audio_notes=notes,
+                video_events=video_events,
+                filter_unmatched=filter_video_noise,
+            )
 
     analysis_path = work_dir / "analysis.json"
     analysis_data = load_json(analysis_path) if analysis_path.exists() else {}
@@ -177,6 +306,11 @@ def run_full_pipeline(
     engine: str = "auto",
     profile: str = "accurate",
     device: str = "auto",
+    video_mode: str = "auto",
+    keyboard_roi: str | None = None,
+    left_color: str | None = None,
+    right_color: str | None = None,
+    filter_video_noise: bool = False,
     key_override: str | None = None,
     meter_override: str | None = None,
     quantize: int = 16,
@@ -199,6 +333,11 @@ def run_full_pipeline(
         engine=engine,
         profile=profile,
         device=device,
+        video_mode=video_mode,
+        keyboard_roi=keyboard_roi,
+        left_color=left_color,
+        right_color=right_color,
+        filter_video_noise=filter_video_noise,
         start_sec=start_sec,
         end_sec=end_sec,
     )
@@ -210,6 +349,7 @@ def run_full_pipeline(
         min_note_ms=min_note_ms,
         pickup_beats=pickup_beats,
         split_bias=split_bias,
+        filter_video_noise=filter_video_noise,
         title=title or input_path.stem,
     )
     return run_render(work_dir=output_dir, output_dir=output_dir, require_musescore=require_musescore)
