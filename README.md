@@ -1,4 +1,4 @@
-# sheet-song-convert
+# music-to-sheet
 
 將**純鋼琴音訊／演奏影片**與 **Synthesia 瀑布流影片**轉換為乾淨可讀的**鋼琴雙手大譜表（Grand Staff）樂譜**（輸出 `PDF`、逐頁 `PNG`、可編輯 `MusicXML` 與中繼 `MIDI`）。
 
@@ -32,8 +32,8 @@ brew install python@3.12 ffmpeg
 brew install --cask musescore
 
 # 2. 下載專案並用 Python 3.12 建立虛擬環境
-git clone https://github.com/GcTzw/sheet-song-convert.git
-cd sheet-song-convert
+git clone https://github.com/GcTzw/music-to-sheet.git
+cd music-to-sheet
 $(brew --prefix python@3.12)/bin/python3.12 -m venv .venv
 source .venv/bin/activate
 
@@ -63,8 +63,8 @@ winget install Gyan.FFmpeg
 winget install MuseScore.MuseScore
 
 # 2. 下載專案並建立 Python 3.12 虛擬環境
-git clone https://github.com/GcTzw/sheet-song-convert.git
-cd sheet-song-convert
+git clone https://github.com/GcTzw/music-to-sheet.git
+cd music-to-sheet
 
 # 若第一次啟用虛擬環境被權限阻擋，先執行這一行（只需一次）
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
@@ -111,8 +111,8 @@ python -m unittest discover -s tests -v
 ```bash
 sudo apt-get update && sudo apt-get install -y ffmpeg musescore3 xvfb
 
-git clone https://github.com/GcTzw/sheet-song-convert.git
-cd sheet-song-convert
+git clone https://github.com/GcTzw/music-to-sheet.git
+cd music-to-sheet
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -U pip
