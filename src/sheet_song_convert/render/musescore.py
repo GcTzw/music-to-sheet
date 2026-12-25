@@ -169,6 +169,7 @@ def evaluate_qa(
         extreme_ledger_ratio=ledger_ratio,
         wide_span_chords=wide_spans,
         has_forbidden_markings=has_forbidden,
+        key_changes=list(score_stats.get("key_changes", [])),
         warnings=warnings,
         passed=passed,
     )

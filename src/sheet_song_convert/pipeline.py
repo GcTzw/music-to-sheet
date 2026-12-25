@@ -213,6 +213,7 @@ def run_score(
     pickup_beats: float | None = None,
     split_bias: float = 0.0,
     filter_video_noise: bool = False,
+    detect_modulations: bool | None = None,
     title: str = "Piano Transcription",
 ) -> tuple[Path, dict[str, Any]]:
     """Build clean two-hand grand staff MusicXML from extracted MIDI + optional video priors."""
@@ -253,6 +254,8 @@ def run_score(
 
     key_spec = key_override or analysis_data.get("recommended_key") or "C major"
     resolved_pickup = pickup_beats if pickup_beats is not None else beat_grid.pickup_beats
+    # Enable automatic mid-song key change detection by default unless user forced a single --key
+    should_detect_mod = detect_modulations if detect_modulations is not None else (key_override is None)
 
     xml_path, stats = build_grand_staff_musicxml(
         notes=notes,
@@ -264,6 +267,7 @@ def run_score(
         min_note_ms=min_note_ms,
         pickup_beats=resolved_pickup,
         split_bias=split_bias,
+        detect_modulations=should_detect_mod,
     )
     save_json(stats, work_dir / "score_stats.json")
     return xml_path, stats
@@ -317,6 +321,7 @@ def run_full_pipeline(
     min_note_ms: float = 60.0,
     pickup_beats: float | None = None,
     split_bias: float = 0.0,
+    detect_modulations: bool | None = None,
     start_sec: float | None = None,
     end_sec: float | None = None,
     title: str | None = None,
@@ -350,6 +355,7 @@ def run_full_pipeline(
         pickup_beats=pickup_beats,
         split_bias=split_bias,
         filter_video_noise=filter_video_noise,
+        detect_modulations=detect_modulations,
         title=title or input_path.stem,
     )
     return run_render(work_dir=output_dir, output_dir=output_dir, require_musescore=require_musescore)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import math
 from typing import Any
 
@@ -223,3 +224,211 @@ def analyze_key(notes: list[NoteEvent]) -> tuple[list[KeyCandidate], dict[str, A
         "relative_key_ambiguous": ambiguous,
     }
     return candidates, evidence
+
+
+@dataclass
+class KeySegment:
+    """Active key signature for a contiguous range of 1-indexed measures."""
+
+    start_measure: int  # 1-indexed inclusive
+    end_measure: int  # 1-indexed inclusive
+    tonic: str
+    mode: str  # "major" | "minor"
+    fifths: int
+
+    @property
+    def label(self) -> str:
+        return f"{self.tonic} {'Major' if self.mode == 'major' else 'Minor'}"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "start_measure": self.start_measure,
+            "end_measure": self.end_measure,
+            "tonic": self.tonic,
+            "mode": self.mode,
+            "fifths": self.fifths,
+            "label": self.label,
+        }
+
+
+def _all_24_keys() -> list[tuple[int, str, str, int]]:
+    """Return list of (tonic_pc, tonic_name, mode, fifths) for all 24 keys."""
+    keys: list[tuple[int, str, str, int]] = []
+    for pc in range(12):
+        maj_name = MAJOR_NAMES[pc]
+        min_name = MINOR_NAMES[pc]
+        keys.append((pc, maj_name, "major", KEY_FIFTHS[(maj_name, "major")]))
+        keys.append((pc, min_name, "minor", KEY_FIFTHS[(min_name, "minor")]))
+    return keys
+
+
+def _in_scale_ratio(pc_hist: list[float], tonic_pc: int, mode: str) -> float:
+    total = sum(pc_hist)
+    if total <= 0:
+        return 1.0
+    scale = (HARMONIC_MINOR_INTERVALS | MINOR_SCALE_INTERVALS) if mode == "minor" else MAJOR_SCALE_INTERVALS
+    in_scale = sum(pc_hist[(tonic_pc + iv) % 12] for iv in scale)
+    return in_scale / total
+
+
+def detect_key_changes(
+    measure_notes: list[list[tuple[int, float]]],
+    default_key: tuple[str, str],
+    change_penalty: float = 3.2,
+    min_segment_measures: int = 6,
+    min_accidental_improvement: float = 0.10,
+) -> list[KeySegment]:
+    """Detect sustained mid-song key modulations using Viterbi dynamic programming.
+
+    `measure_notes` is a list of length `num_measures`, where each entry contains
+    `(midi_pitch, duration_weight)` pairs sounding in that measure.
+    Returns a non-empty list of contiguous `KeySegment`s covering measures 1..N.
+    """
+    num_measures = len(measure_notes)
+    def_tonic, def_mode = default_key
+    def_fifths = KEY_FIFTHS.get((def_tonic, def_mode), 0)
+    if num_measures == 0:
+        return [KeySegment(1, 1, def_tonic, def_mode, def_fifths)]
+    if num_measures < min_segment_measures * 2:
+        return [KeySegment(1, num_measures, def_tonic, def_mode, def_fifths)]
+
+    keys = _all_24_keys()
+    n_keys = len(keys)
+
+    # Per-measure pitch-class histograms
+    per_bar_hist: list[list[float]] = []
+    for m_notes in measure_notes:
+        hist = [0.0] * 12
+        for pitch, dur in m_notes:
+            hist[pitch % 12] += max(0.05, dur)
+        per_bar_hist.append(hist)
+
+    # Local 4-measure sliding window histograms for Krumhansl-Schmuckler stability
+    win_hist: list[list[float]] = []
+    for m in range(num_measures):
+        acc = [0.0] * 12
+        for j in range(max(0, m - 1), min(num_measures, m + 3)):
+            for pc in range(12):
+                acc[pc] += per_bar_hist[j][pc]
+        win_hist.append(acc)
+
+    # Compute emission score E[m][k]
+    emissions: list[list[float]] = []
+    for m in range(num_measures):
+        bar_total = sum(per_bar_hist[m])
+        if bar_total <= 0.0:
+            emissions.append([0.0] * n_keys)
+            continue
+        row: list[float] = []
+        for pc, _tname, mode, _f in keys:
+            in_ratio = _in_scale_ratio(per_bar_hist[m], pc, mode)
+            rotated = [win_hist[m][(pc + i) % 12] for i in range(12)]
+            profile = MAJOR_PROFILE if mode == "major" else MINOR_PROFILE
+            corr = max(0.0, _pearson(rotated, profile))
+            # Slightly prefer staying near global default key on ties
+            default_tiebreak = 0.03 if (_tname == def_tonic and mode == def_mode) else 0.0
+            row.append(1.0 * in_ratio + 0.40 * corr + default_tiebreak)
+        emissions.append(row)
+
+    # Viterbi forward pass
+    dp: list[list[float]] = [[0.0] * n_keys for _ in range(num_measures)]
+    back: list[list[int]] = [[0] * n_keys for _ in range(num_measures)]
+
+    for k in range(n_keys):
+        dp[0][k] = emissions[0][k]
+
+    for m in range(1, num_measures):
+        for k in range(n_keys):
+            best_score = -1e18
+            best_prev = k
+            f_k = keys[k][3]
+            for prev_k in range(n_keys):
+                if prev_k == k:
+                    trans = 0.0
+                else:
+                    # Discourage pointless flips between relative major/minor (same key signature)
+                    same_sig_extra = 1.5 if keys[prev_k][3] == f_k else 0.0
+                    trans = -(change_penalty + same_sig_extra)
+                cand = dp[m - 1][prev_k] + trans + emissions[m][k]
+                if cand > best_score:
+                    best_score = cand
+                    best_prev = prev_k
+            dp[m][k] = best_score
+            back[m][k] = best_prev
+
+    # Backtrack optimal key index per measure
+    path = [0] * num_measures
+    path[-1] = max(range(n_keys), key=lambda k: dp[-1][k])
+    for m in range(num_measures - 2, -1, -1):
+        path[m] = back[m + 1][path[m + 1]]
+
+    # Group contiguous measures into segments: [start_idx, end_idx, key_idx] (0-indexed inclusive)
+    raw_segs: list[list[int]] = []
+    for m, k_idx in enumerate(path):
+        if raw_segs and raw_segs[-1][2] == k_idx:
+            raw_segs[-1][1] = m
+        else:
+            raw_segs.append([m, m, k_idx])
+
+    # Merge any short segment (< min_segment_measures) into its longer neighbor
+    changed = True
+    while changed and len(raw_segs) > 1:
+        changed = False
+        for i, seg in enumerate(raw_segs):
+            seg_len = seg[1] - seg[0] + 1
+            if seg_len < min_segment_measures:
+                if i == 0:
+                    raw_segs[1][0] = seg[0]
+                elif i == len(raw_segs) - 1:
+                    raw_segs[i - 1][1] = seg[1]
+                else:
+                    left_len = raw_segs[i - 1][1] - raw_segs[i - 1][0] + 1
+                    right_len = raw_segs[i + 1][1] - raw_segs[i + 1][0] + 1
+                    if left_len >= right_len:
+                        raw_segs[i - 1][1] = seg[1]
+                    else:
+                        raw_segs[i + 1][0] = seg[0]
+                raw_segs.pop(i)
+                changed = True
+                break
+        # Coalesce adjacent segments with identical keys after merge
+        merged: list[list[int]] = []
+        for seg in raw_segs:
+            if merged and merged[-1][2] == seg[2]:
+                merged[-1][1] = seg[1]
+            else:
+                merged.append(seg)
+        raw_segs = merged
+
+    # Final guard: keep a modulation only if it genuinely reduces accidentals vs. previous key
+    if len(raw_segs) > 1:
+        filtered: list[list[int]] = [raw_segs[0]]
+        for seg in raw_segs[1:]:
+            prev_k = filtered[-1][2]
+            cur_k = seg[2]
+            seg_hist = [0.0] * 12
+            for m in range(seg[0], seg[1] + 1):
+                for pc in range(12):
+                    seg_hist[pc] += per_bar_hist[m][pc]
+            prev_in = _in_scale_ratio(seg_hist, keys[prev_k][0], keys[prev_k][2])
+            cur_in = _in_scale_ratio(seg_hist, keys[cur_k][0], keys[cur_k][2])
+            if (cur_in - prev_in) >= min_accidental_improvement:
+                filtered.append(seg)
+            else:
+                filtered[-1][1] = seg[1]
+        raw_segs = filtered
+
+    # If only 1 segment remains, align with the global default key (which used full cadence/leading-tone evidence)
+    if len(raw_segs) == 1:
+        return [KeySegment(1, num_measures, def_tonic, def_mode, def_fifths)]
+
+    return [
+        KeySegment(
+            start_measure=s[0] + 1,
+            end_measure=s[1] + 1,
+            tonic=keys[s[2]][1],
+            mode=keys[s[2]][2],
+            fifths=keys[s[2]][3],
+        )
+        for s in raw_segs
+    ]

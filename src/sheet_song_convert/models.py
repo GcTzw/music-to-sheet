@@ -109,6 +109,7 @@ class QAReport:
     extreme_ledger_ratio: float
     wide_span_chords: int  # simultaneous chord span > 14 semitones in one hand
     has_forbidden_markings: bool
+    key_changes: list[dict[str, Any]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     passed: bool = True
 

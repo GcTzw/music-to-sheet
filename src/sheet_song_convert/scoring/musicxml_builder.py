@@ -283,10 +283,18 @@ def build_grand_staff_musicxml(
     min_note_ms: float = 60.0,
     pickup_beats: float = 0.0,
     split_bias: float = 0.0,
+    detect_modulations: bool = True,
 ) -> tuple[Path, dict[str, Any]]:
     """Generate a clean two-hand grand staff MusicXML 4.0 file and return stats."""
+    from .key_analysis import (
+        KeySegment,
+        MAJOR_SCALE_INTERVALS,
+        MINOR_SCALE_INTERVALS,
+        TONIC_TO_PC,
+        detect_key_changes,
+    )
+
     tonic, mode, fifths = parse_key_spec(key_spec)
-    key_display = f"{tonic} {'Major' if mode == 'major' else 'Minor'}"
     beats_num, beat_type = parse_meter(beat_grid.meter)
     measure_ticks = int(round(beats_num * (4.0 / beat_type) * DIVISIONS))
 
@@ -304,6 +312,25 @@ def build_grand_staff_musicxml(
 
     max_tick = max((q.end_tick for q in qnotes), default=measure_ticks)
     num_measures = max(1, (max_tick + measure_ticks - 1) // measure_ticks)
+
+    # Detect sustained mid-song key modulations (or keep single key when disabled)
+    if detect_modulations:
+        measure_note_buckets: list[list[tuple[int, float]]] = [[] for _ in range(num_measures)]
+        for q in qnotes:
+            m0 = min(num_measures - 1, max(0, q.start_tick // measure_ticks))
+            measure_note_buckets[m0].append((q.pitch, float(max(1, q.end_tick - q.start_tick))))
+        key_segments = detect_key_changes(measure_note_buckets, default_key=(tonic, mode))
+    else:
+        key_segments = [KeySegment(1, num_measures, tonic, mode, fifths)]
+
+    # Map 1-indexed measure -> active KeySegment
+    measure_key_map: dict[int, KeySegment] = {}
+    for seg in key_segments:
+        for b_num in range(seg.start_measure, seg.end_measure + 1):
+            measure_key_map[b_num] = seg
+
+    first_seg = key_segments[0]
+    key_display = first_seg.label
 
     # Root MusicXML 4.0 document
     root = ET.Element("score-partwise", {"version": "4.0"})
@@ -325,17 +352,19 @@ def build_grand_staff_musicxml(
     part_el = ET.SubElement(root, "part", {"id": "P1"})
 
     for m_idx in range(num_measures):
+        bar_num = m_idx + 1
         bar_start = m_idx * measure_ticks
         bar_end = bar_start + measure_ticks
-        measure_el = ET.SubElement(part_el, "measure", {"number": str(m_idx + 1)})
+        measure_el = ET.SubElement(part_el, "measure", {"number": str(bar_num)})
+        active_seg = measure_key_map.get(bar_num, first_seg)
 
         if m_idx == 0:
             attrs = ET.SubElement(measure_el, "attributes")
             ET.SubElement(attrs, "divisions").text = str(DIVISIONS)
 
             key_el = ET.SubElement(attrs, "key")
-            ET.SubElement(key_el, "fifths").text = str(fifths)
-            ET.SubElement(key_el, "mode").text = mode
+            ET.SubElement(key_el, "fifths").text = str(active_seg.fifths)
+            ET.SubElement(key_el, "mode").text = active_seg.mode
 
             time_el = ET.SubElement(attrs, "time")
             ET.SubElement(time_el, "beats").text = str(beats_num)
@@ -354,23 +383,33 @@ def build_grand_staff_musicxml(
             # Tempo & explicit key label above measure 1
             direction_el = ET.SubElement(measure_el, "direction", {"placement": "above"})
             dir_type = ET.SubElement(direction_el, "direction-type")
-            ET.SubElement(dir_type, "words", {"font-weight": "bold"}).text = f"Key: {key_display}"
+            ET.SubElement(dir_type, "words", {"font-weight": "bold"}).text = f"Key: {active_seg.label}"
             dir_type_metro = ET.SubElement(direction_el, "direction-type")
             metro = ET.SubElement(dir_type_metro, "metronome")
             ET.SubElement(metro, "beat-unit").text = "quarter"
             ET.SubElement(metro, "per-minute").text = str(int(round(beat_grid.bpm)))
             ET.SubElement(direction_el, "sound", {"tempo": str(int(round(beat_grid.bpm)))})
+        elif bar_num == active_seg.start_measure:
+            # Mid-song key change: emit new key signature + explicit Major/Minor label
+            attrs = ET.SubElement(measure_el, "attributes")
+            key_el = ET.SubElement(attrs, "key")
+            ET.SubElement(key_el, "fifths").text = str(active_seg.fifths)
+            ET.SubElement(key_el, "mode").text = active_seg.mode
+
+            direction_el = ET.SubElement(measure_el, "direction", {"placement": "above"})
+            dir_type = ET.SubElement(direction_el, "direction-type")
+            ET.SubElement(dir_type, "words", {"font-weight": "bold"}).text = f"Key: {active_seg.label}"
 
         # Staff 1 (Right Hand, Voice 1)
         rh_segments = _build_staff_measure_events(rh_notes, bar_start, bar_end)
-        _write_staff_segments(measure_el, rh_segments, voice=1, staff=1, tonic=tonic, mode=mode)
+        _write_staff_segments(measure_el, rh_segments, voice=1, staff=1, tonic=active_seg.tonic, mode=active_seg.mode)
 
         # Backup to bar start for Staff 2 (Left Hand, Voice 2)
         backup_el = ET.SubElement(measure_el, "backup")
         ET.SubElement(backup_el, "duration").text = str(measure_ticks)
 
         lh_segments = _build_staff_measure_events(lh_notes, bar_start, bar_end)
-        _write_staff_segments(measure_el, lh_segments, voice=2, staff=2, tonic=tonic, mode=mode)
+        _write_staff_segments(measure_el, lh_segments, voice=2, staff=2, tonic=active_seg.tonic, mode=active_seg.mode)
 
     # Pretty-indent and write XML with DOCTYPE
     ET.indent(root, space="  ")
@@ -402,16 +441,20 @@ def build_grand_staff_musicxml(
             if len(ps) > 1 and (max(ps) - min(ps)) > 14:
                 wide_spans += 1
 
-    # Estimate accidental density relative to key signature
-    from .key_analysis import MAJOR_SCALE_INTERVALS, MINOR_SCALE_INTERVALS, TONIC_TO_PC
-
-    tonic_pc = TONIC_TO_PC[tonic]
-    diatonic = MAJOR_SCALE_INTERVALS if mode == "major" else MINOR_SCALE_INTERVALS
-    accidentals = sum(1 for q in qnotes if ((q.pitch - tonic_pc) % 12) not in diatonic)
+    # Estimate accidental density relative to each note's active measure key signature
+    accidentals = 0
+    for q in qnotes:
+        b_num = min(num_measures, max(1, (q.start_tick // measure_ticks) + 1))
+        seg = measure_key_map.get(b_num, first_seg)
+        seg_pc = TONIC_TO_PC[seg.tonic]
+        diatonic = MAJOR_SCALE_INTERVALS if seg.mode == "major" else MINOR_SCALE_INTERVALS
+        if ((q.pitch - seg_pc) % 12) not in diatonic:
+            accidentals += 1
 
     total_n = len(qnotes) or 1
     stats = {
         "key_label": key_display,
+        "key_changes": [seg.to_dict() for seg in key_segments],
         "meter": beat_grid.meter,
         "bpm": beat_grid.bpm,
         "measure_count": num_measures,
