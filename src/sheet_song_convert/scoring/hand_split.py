@@ -30,10 +30,14 @@ def _partition_cost(
     # Pitch-region priors relative to split_center (default ~60 / Middle C)
     for p in lh:
         if p > split_center + 4:
-            cost += (p - (split_center + 4)) * 1.4
+            cost += (p - (split_center + 4)) * 2.5
+        if p > split_center + 12:
+            cost += (p - (split_center + 12)) * 8.0
     for p in rh:
         if p < split_center - 4:
-            cost += ((split_center - 4) - p) * 1.4
+            cost += ((split_center - 4) - p) * 2.5
+        if p < split_center - 12:
+            cost += ((split_center - 12) - p) * 8.0
 
     # Hand continuity (smoothness from previous onset slice)
     if lh:
@@ -46,7 +50,7 @@ def _partition_cost(
     # Encourage separating wide simultaneous chords across both hands
     if lh and rh:
         if max(lh) > min(rh):
-            cost += 10.0  # penalize hand crossing unless needed
+            cost += 20.0  # penalize hand crossing unless needed
     return cost
 
 
@@ -68,13 +72,16 @@ def split_hands_dp(
     indexed = sorted(enumerate(notes), key=lambda item: (item[1].start, item[1].pitch))
     split_center = 60.0 + split_bias
 
-    # Group into simultaneous onset slices
+    # Group into simultaneous onset slices, then sort each slice strictly by ascending pitch
+    # so monotonic LH/RH partitions never invert hands when a high note starts a few ms early.
     slices: list[list[tuple[int, NoteEvent]]] = []
     for item in indexed:
         if not slices or (item[1].start - slices[-1][0][1].start) > chord_window_sec:
             slices.append([item])
         else:
             slices[-1].append(item)
+    for sl in slices:
+        sl.sort(key=lambda item: item[1].pitch)
 
     # DP state per slice: list of (partition_idx, cost, backptr, lh_centroid, rh_centroid, assignment)
     dp_layers: list[list[tuple[float, int, float, float, list[str]]]] = []
