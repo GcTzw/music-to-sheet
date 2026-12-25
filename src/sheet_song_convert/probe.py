@@ -19,13 +19,24 @@ VIDEO_EXTENSIONS = {".mp4", ".mov", ".mkv", ".webm", ".avi"}
 
 def find_musescore_binary() -> str | None:
     """Locate an installed MuseScore executable on PATH or standard macOS/Windows app paths."""
-    for name in ("musescore4", "musescore3", "mscore4", "mscore3", "musescore", "mscore"):
+    for name in (
+        "musescore4",
+        "MuseScore4",
+        "musescore3",
+        "MuseScore3",
+        "mscore4",
+        "mscore3",
+        "musescore",
+        "mscore",
+    ):
         found = shutil.which(name)
         if found:
             return found
     for candidate in (
         "/Applications/MuseScore 4.app/Contents/MacOS/mscore",
         "/Applications/MuseScore 3.app/Contents/MacOS/mscore",
+        r"C:\Program Files\MuseScore 4\bin\MuseScore4.exe",
+        r"C:\Program Files\MuseScore 3\bin\MuseScore3.exe",
     ):
         if Path(candidate).is_file():
             return candidate
