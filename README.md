@@ -18,7 +18,26 @@
 
 ---
 
-## 安裝指南（建議使用 Python 3.12）
+## 一鍵安裝與自動測試（最推薦）
+
+下載專案後，直接執行對應平台的一鍵腳本（會自動安裝系統工具、建立 Python 3.12 虛擬環境、偵測 GPU／避開常見相依坑、並跑完 22 項測試與硬體健檢）：
+
+- **macOS / Linux**：
+  ```bash
+  git clone https://github.com/GcTzw/music-to-sheet.git
+  cd music-to-sheet
+  ./scripts/setup.sh --global-link
+  ```
+- **Windows（PowerShell）**：
+  ```powershell
+  git clone https://github.com/GcTzw/music-to-sheet.git
+  cd music-to-sheet
+  powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1
+  ```
+
+---
+
+## 手動安裝指南（建議使用 Python 3.12）
 
 > **注意**：`Transkun` 與 `Beat This!` 在純 CPU 環境也能直接執行且準確率遠高於 `Basic Pitch`。在 Python 3.12 環境建議**直接安裝 `.[gpu,video,dev]` 並跳過 `cpu-fast`（`basic-pitch`）**，避免其舊版 `tensorflow`/`numpy` 相依造成 `pip resolution-too-deep` 錯誤。
 
