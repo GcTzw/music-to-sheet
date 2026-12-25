@@ -128,6 +128,21 @@ class TestHandSplitAndMusicXML(unittest.TestCase):
         self.assertEqual(hands[67], "right")
         self.assertEqual(hands[72], "right")
 
+    def test_dp_hand_separation_handles_out_of_order_human_onsets(self) -> None:
+        # Expressive playing: RH melody (A5=81) struck 12ms before LH bass (A2=45)
+        notes = [
+            NoteEvent(81, 1.000, 1.800),  # A5 -> must be right
+            NoteEvent(45, 1.012, 1.800),  # A2 -> must be left
+            NoteEvent(74, 1.018, 1.800),  # D5 -> must be right
+            NoteEvent(52, 1.022, 1.800),  # E3 -> must be left
+        ]
+        assigned = split_hands_dp(notes)
+        hands = {n.pitch: n.hand for n in assigned}
+        self.assertEqual(hands[45], "left")
+        self.assertEqual(hands[52], "left")
+        self.assertEqual(hands[74], "right")
+        self.assertEqual(hands[81], "right")
+
     def test_musicxml_has_grand_staff_key_label_and_no_forbidden_markings(self) -> None:
         notes = [
             NoteEvent(45, 0.0, 2.0),  # A2
