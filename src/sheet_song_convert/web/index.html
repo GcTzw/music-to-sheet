@@ -511,7 +511,15 @@
         </label>
 
         <details class="advanced">
-          <summary>進階設定（輸入類型、GPU/CPU、指定調性、裁切時間）</summary>
+          <summary>進階設定（轉譜引擎、輸入類型、GPU/CPU、指定調性、裁切時間）</summary>
+          <div class="field">
+            <label for="engineSelect">轉譜引擎（AI 模型）</label>
+            <select id="engineSelect">
+              <option value="auto" selected>自動（優先高精度 Transkun）</option>
+              <option value="transkun">高精度：Transkun（鋼琴專用 SOTA）</option>
+              <option value="basic_pitch">快速純 CPU：Basic Pitch (ONNX)</option>
+            </select>
+          </div>
           <div class="row-2">
             <div class="field">
               <label for="videoMode">輸入模式</label>
@@ -725,6 +733,11 @@
         chips.push(hw.has_transkun
           ? `<span class="chip ok">Transkun 就緒</span>`
           : `<span class="chip warn">未安裝 Transkun</span>`);
+        if (hw.has_basic_pitch_onnx) {
+          chips.push(`<span class="chip ok">Basic Pitch (ONNX) 就緒</span>`);
+        } else if (hw.has_basic_pitch) {
+          chips.push(`<span class="chip ok">Basic Pitch 就緒</span>`);
+        }
         chips.push(hw.has_yt_dlp
           ? `<span class="chip ok">YouTube 下載就緒</span>`
           : `<span class="chip warn">未安裝 yt-dlp</span>`);
@@ -901,8 +914,11 @@
     }
 
     function collectCommonPayload() {
+      const eng = document.getElementById('engineSelect').value;
       return {
         title: document.getElementById('titleInput').value.trim() || null,
+        engine: eng,
+        profile: eng === 'basic_pitch' ? 'cpu-fast' : 'accurate',
         quantize: Number(document.getElementById('quantizeSelect').value),
         max_hand_notes: Number(document.getElementById('maxHandNotes').value),
         max_hand_span: 12,

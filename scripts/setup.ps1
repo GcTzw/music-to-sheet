@@ -14,6 +14,7 @@ param(
     [switch]$SkipSystem,
     [switch]$SkipTests,
     [switch]$CpuOnly,
+    [switch]$WithCpuFast,
     [switch]$Recreate
 )
 
@@ -89,26 +90,38 @@ $VenvPip = Join-Path $VenvDir "Scripts\pip.exe"
 
 & $VenvPy -m pip install -U pip
 
-# Auto-detect NVIDIA GPU for CUDA PyTorch on Windows
-if (-not $CpuOnly -and (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) {
-    Write-Host "NVIDIA GPU detected via nvidia-smi — installing CUDA PyTorch (cu126)..." -ForegroundColor Green
-    & $VenvPip install "torch>=2.6.0" --index-url https://download.pytorch.org/whl/cu126
-}
+if ($CpuOnly) {
+    Write-Host "Installing lightweight pure-CPU stack (ONNX Basic Pitch, no PyTorch/TensorFlow)..." -ForegroundColor Green
+    & $VenvPip install -e "${RepoRoot}[cpu-fast,video,dev]"
+    & $VenvPip install --no-deps "basic-pitch==0.4.0"
+} else {
+    # Auto-detect NVIDIA GPU for CUDA PyTorch on Windows
+    if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
+        Write-Host "NVIDIA GPU detected via nvidia-smi — installing CUDA PyTorch (cu126)..." -ForegroundColor Green
+        & $VenvPip install "torch>=2.6.0" --index-url https://download.pytorch.org/whl/cu126
+    }
 
-# Try standard install first; fall back automatically if ncls fails without MSVC Build Tools
-$installOk = $false
-try {
-    & $VenvPip install -e "${RepoRoot}[gpu,video,dev]"
-    if ($LASTEXITCODE -eq 0) { $installOk = $true }
-} catch {
+    # Try standard install first; fall back automatically if ncls fails without MSVC Build Tools
     $installOk = $false
-}
+    try {
+        & $VenvPip install -e "${RepoRoot}[gpu,video,dev]"
+        if ($LASTEXITCODE -eq 0) { $installOk = $true }
+    } catch {
+        $installOk = $false
+    }
 
-if (-not $installOk) {
-    Write-Warning "Standard .[gpu,video,dev] install failed (likely ncls needing MSVC C++ Build Tools). Switching to no-compiler install path..."
-    & $VenvPip install -e "${RepoRoot}[video,dev]"
-    & $VenvPip install "setuptools>=70,<81" "torch>=2.6.0" beat-this moduleconf pretty_midi pydub soxr einops rotary-embedding-torch
-    & $VenvPip install --no-deps "transkun>=2.0"
+    if (-not $installOk) {
+        Write-Warning "Standard .[gpu,video,dev] install failed (likely ncls needing MSVC C++ Build Tools). Switching to no-compiler install path..."
+        & $VenvPip install -e "${RepoRoot}[video,dev]"
+        & $VenvPip install "setuptools>=70,<81" "torch>=2.6.0" beat-this moduleconf pretty_midi pydub soxr einops rotary-embedding-torch
+        & $VenvPip install --no-deps "transkun>=2.0"
+    }
+
+    if ($WithCpuFast) {
+        Write-Host "Installing optional ONNX Basic Pitch pure-CPU fast engine..." -ForegroundColor Green
+        & $VenvPip install -e "${RepoRoot}[cpu-fast]"
+        & $VenvPip install --no-deps "basic-pitch==0.4.0"
+    }
 }
 
 Write-Host "=== [4/5] Environment doctor check ===" -ForegroundColor Cyan

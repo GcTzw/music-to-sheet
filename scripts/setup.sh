@@ -15,6 +15,8 @@ SKIP_TESTS=0
 INSTALL_SKILL=0
 GLOBAL_LINK=0
 RECREATE=0
+CPU_ONLY=0
+WITH_CPU_FAST=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -23,6 +25,8 @@ while [[ $# -gt 0 ]]; do
     --install-skill) INSTALL_SKILL=1; shift ;;
     --global-link) GLOBAL_LINK=1; shift ;;
     --recreate) RECREATE=1; shift ;;
+    --cpu-only) CPU_ONLY=1; WITH_CPU_FAST=1; shift ;;
+    --with-cpu-fast) WITH_CPU_FAST=1; shift ;;
     -h|--help)
       cat <<'EOF'
 One-click install & test for music-to-sheet (macOS / Linux)
@@ -32,6 +36,8 @@ Options:
   --skip-tests     Skip running unit & end-to-end tests
   --install-skill  Also install AI Skill via scripts/install-skill.sh
   --global-link    Symlink sheet-convert into Homebrew / /usr/local/bin
+  --cpu-only       Lightweight pure-CPU install (ONNX Basic Pitch, skips PyTorch/Transkun)
+  --with-cpu-fast  Also install ONNX Basic Pitch alongside Transkun
   --recreate       Delete and recreate .venv from scratch
   -h, --help       Show this help message
 EOF
@@ -108,7 +114,18 @@ VENV_PY="${VENV_DIR}/bin/python"
 VENV_PIP="${VENV_DIR}/bin/pip"
 
 "${VENV_PIP}" install -U pip
-"${VENV_PIP}" install -e "${REPO_ROOT}[gpu,video,dev]"
+if [[ "${CPU_ONLY}" -eq 1 ]]; then
+  echo "Installing lightweight pure-CPU stack (ONNX Basic Pitch, no PyTorch/TensorFlow)..."
+  "${VENV_PIP}" install -e "${REPO_ROOT}[cpu-fast,video,dev]"
+  "${VENV_PIP}" install --no-deps "basic-pitch==0.4.0"
+else
+  "${VENV_PIP}" install -e "${REPO_ROOT}[gpu,video,dev]"
+  if [[ "${WITH_CPU_FAST}" -eq 1 ]]; then
+    echo "Installing optional ONNX Basic Pitch pure-CPU fast engine..."
+    "${VENV_PIP}" install -e "${REPO_ROOT}[cpu-fast]"
+    "${VENV_PIP}" install --no-deps "basic-pitch==0.4.0"
+  fi
+fi
 
 if [[ "${GLOBAL_LINK}" -eq 1 ]]; then
   if [[ -d "/opt/homebrew/bin" && -w "/opt/homebrew/bin" ]]; then
